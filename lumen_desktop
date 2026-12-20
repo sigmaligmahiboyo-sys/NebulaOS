@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Lumen
+Comment=Lumen Desktop
+Exec=lumen-session
+Type=Application
+DesktopNames=Lumen

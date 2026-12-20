@@ -1,0 +1,9 @@
+window.lumen-panel { background: rgba(28,30,38,0.92); }
+button.start { background: #3ddc97; color: #10131a; font-weight: bold;
+  border-radius: 8px; padding: 4px 14px; margin: 4px; border: none; }
+button.start:hover { background: #5fe8ae; }
+button.task { background: transparent; color: #e8eaf0; border: none;
+  border-radius: 6px; padding: 2px 10px; margin: 4px 2px; }
+button.task:checked { background: rgba(255,255,255,0.14);
+  border-bottom: 2px solid #3ddc97; }
+label.clock { color: #e8eaf0; padding: 0 12px; }

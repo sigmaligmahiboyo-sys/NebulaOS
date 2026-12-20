@@ -1,0 +1,10 @@
+#!/bin/sh
+# Lumen session: WM + compositor + wallpaper + panel + tray applets
+export XDG_CURRENT_DESKTOP=Lumen
+export GTK_THEME=Adwaita:dark
+picom --backend glx --vsync -b 2>/dev/null
+[ -f /usr/share/backgrounds/lumen.jpg ] && feh --bg-fill /usr/share/backgrounds/lumen.jpg
+nm-applet &
+lumen-panel &
+# Phase 1: openbox. Phase 3: swap for `exec lumen-wm`
+exec openbox
