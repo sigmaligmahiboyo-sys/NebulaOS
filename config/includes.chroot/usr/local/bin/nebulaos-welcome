@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""NebulaOS Welcome: a friendly first-run window so nobody needs a terminal.
+
+Shows on the live ISO (install, Wi-Fi, hardware check, apps). Use --force to
+open it on an installed system too.
+"""
+import shutil
+import subprocess
+import sys
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gtk  # noqa: E402
+
+APP_ID = "org.nebulaos.Welcome"
+
+
+def is_live_session() -> bool:
+    try:
+        with open("/proc/cmdline", "r", encoding="utf-8") as fh:
+            return "boot=live" in fh.read()
+    except OSError:
+        return False
+
+
+def run_text(cmd, timeout=15) -> str:
+    """Run a command and return its output as text (never raises)."""
+    if shutil.which(cmd[0]) is None:
+        return ""
+    try:
+        result = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=timeout, check=False
+        )
+        return (result.stdout or "").strip()
+    except (subprocess.SubprocessError, OSError):
+        return ""
+
+
+def hardware_report() -> str:
+    pci = run_text(["lspci", "-nn"]).splitlines()
+    gpus = [l for l in pci if any(k in l for k in ("VGA", "3D controller", "Display"))]
+    nets = [l for l in pci if any(k in l for k in ("Network controller", "Ethernet"))]
+    lines = ["Graphics:"]
+    lines += ["  " + l.split(": ", 1)[-1] for l in gpus] or ["  (none detected)"]
+    lines += ["", "Network:"]
+    lines += ["  " + l.split(": ", 1)[-1] for l in nets] or ["  (none detected)"]
+    nv = run_text(["nvidia-detect"])
+    if nv:
+        lines += ["", "NVIDIA check:", "  " + nv.replace("\n", "\n  ")]
+    lines += [
+        "",
+        "Wi-Fi, graphics, sound and Bluetooth firmware are already included.",
+        "NVIDIA owners: after installing, open Software and search for 'nvidia' "
+        "for the recommended driver.",
+    ]
+    return "\n".join(lines)
+
+
+class WelcomeWindow(Adw.ApplicationWindow):
+    def __init__(self, app, live: bool):
+        super().__init__(application=app, title="Welcome to NebulaOS")
+        self.set_default_size(520, 640)
+
+        self.toast_overlay = Adw.ToastOverlay()
+        toolbar = Adw.ToolbarView()
+        toolbar.add_top_bar(Adw.HeaderBar())
+
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        page.set_margin_top(18)
+        page.set_margin_bottom(24)
+        page.set_margin_start(24)
+        page.set_margin_end(24)
+
+        title = Gtk.Label(label="Welcome to NebulaOS")
+        title.add_css_class("title-1")
+        subtitle = Gtk.Label(
+            label="Try it right now, or install it to your computer."
+            if live
+            else "Everything you need is one click away."
+        )
+        subtitle.add_css_class("dim-label")
+        subtitle.set_wrap(True)
+        page.append(title)
+        page.append(subtitle)
+
+        listbox = Gtk.ListBox()
+        listbox.set_selection_mode(Gtk.SelectionMode.NONE)
+        listbox.add_css_class("boxed-list")
+
+        if live:
+            self.add_row(
+                listbox,
+                "Install NebulaOS",
+                "Put NebulaOS on this computer",
+                self.on_install,
+            )
+        self.add_row(
+            listbox,
+            "Wi-Fi and network",
+            "Connect to the internet",
+            lambda: self.launch(["gnome-control-center", "wifi"]),
+        )
+        self.add_row(
+            listbox,
+            "Check my hardware",
+            "See graphics, network and driver info",
+            self.on_hardware,
+        )
+        self.add_row(
+            listbox,
+            "Browse the web",
+            "Open Firefox",
+            lambda: self.launch(["firefox-esr"]),
+        )
+        self.add_row(
+            listbox,
+            "Get apps",
+            "Open the app store",
+            lambda: self.launch(["gnome-software"]),
+        )
+        self.add_row(
+            listbox,
+            "Files",
+            "Open your files and folders",
+            lambda: self.launch(["nautilus"]),
+        )
+        self.add_row(
+            listbox,
+            "Settings",
+            "Change how NebulaOS looks and works",
+            lambda: self.launch(["gnome-control-center"]),
+        )
+        page.append(listbox)
+
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_vexpand(True)
+        scroller.set_child(page)
+        toolbar.set_content(scroller)
+        self.toast_overlay.set_child(toolbar)
+        self.set_content(self.toast_overlay)
+
+    def add_row(self, listbox, title, subtitle, callback):
+        row = Adw.ActionRow(title=title, subtitle=subtitle)
+        row.set_activatable(True)
+        row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+        row.connect("activated", lambda _row: callback())
+        listbox.append(row)
+
+    def toast(self, text):
+        self.toast_overlay.add_toast(Adw.Toast(title=text))
+
+    def launch(self, cmd):
+        if shutil.which(cmd[0]) is None:
+            self.toast("Could not find " + cmd[0])
+            return
+        try:
+            subprocess.Popen(cmd, start_new_session=True)
+        except OSError as err:
+            self.toast("Could not open " + cmd[0] + ": " + str(err))
+
+    def on_install(self):
+        self.launch(["sudo", "-E", "calamares"])
+        self.toast("Starting the installer...")
+
+    def on_hardware(self):
+        dialog = Adw.AlertDialog(heading="Your hardware", body=hardware_report())
+        dialog.add_response("ok", "OK")
+        dialog.present(self)
+
+
+class WelcomeApp(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID)
+        self.force = "--force" in sys.argv
+
+    def do_activate(self):
+        live = is_live_session()
+        if not live and not self.force:
+            return
+        win = self.props.active_window or WelcomeWindow(self, live)
+        win.present()
+
+
+def main() -> int:
+    app = WelcomeApp()
+    return app.run([sys.argv[0]])
+
+
+if __name__ == "__main__":
+    sys.exit(main())
