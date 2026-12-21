@@ -54,12 +54,12 @@ echo "==> Branding boot menus"
 if [ -d /usr/share/live/build/bootloaders ]; then
   mkdir -p config/bootloaders
   cp -r /usr/share/live/build/bootloaders/. config/bootloaders/
-  grep -rIl 'Debian' config/bootloaders | xargs -r sed -i 's#Debian GNU/Linux#NebulaOS#g; s#Debian#NebulaOS#g'
-  find config/bootloaders -type f \( -name 'splash.png' -o -name 'background.png' \) | while read -r img; do
+  grep -rIl 'Debian' config/bootloaders | xargs -r sed -i 's#Debian GNU/Linux#NebulaOS#g; s#Debian#NebulaOS#g' || true
+  find config/bootloaders -type f \( -name 'splash.png' -o -name 'background.png' \) | while read -r img || [ -n "$img" ]; do
     dims="$(file "$img" | sed -n 's/.*, \([0-9][0-9]*\) x \([0-9][0-9]*\),.*/\1 \2/p')"
     [ -n "$dims" ] || continue
     read -r w h <<< "$dims"
-    rsvg-convert -w "$w" -h "$h" assets/boot-bg.svg -o "$img"
+    rsvg-convert -w "$w" -h "$h" assets/boot-bg.svg -o "$img" || echo "warning: could not brand $img"
   done
 fi
 
