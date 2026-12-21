@@ -35,6 +35,7 @@ APPS = [
 ]
 
 DESKTOPS = [
+    ("kde", "KDE Plasma", "The NebulaOS default desktop", ["kde-plasma-desktop"], False),
     ("gnome", "GNOME", "A clean, modern desktop", ["gnome-core"], False),
     ("xfce", "XFCE", "Light and fast", ["task-xfce-desktop"], False),
     ("cinnamon", "Cinnamon", "Familiar, traditional layout", ["task-cinnamon-desktop"], False),

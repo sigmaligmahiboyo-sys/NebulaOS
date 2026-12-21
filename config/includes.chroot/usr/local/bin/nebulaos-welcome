@@ -19,8 +19,9 @@ from gi.repository import Adw, GLib, Gtk  # noqa: E402
 APP_ID = "org.nebulaos.Welcome"
 
 # (name shown, Debian packages that install the whole desktop)
-# KDE Plasma is already your desktop; these are the others you can switch to.
+# KDE Plasma is the default; install any of these to switch or to try them.
 DESKTOPS = [
+    ("KDE Plasma", "kde-plasma-desktop"),
     ("GNOME", "gnome-core"),
     ("XFCE", "task-xfce-desktop"),
     ("Cinnamon", "task-cinnamon-desktop"),
@@ -303,6 +304,17 @@ class WelcomeWindow(Adw.ApplicationWindow):
         dialog.present(self)
 
 
+NEBULA_CSS = b"""
+window, .background { background: linear-gradient(160deg, #0e0c1e 0%, #1b1440 100%); color: #e8e6ff; }
+headerbar { background: rgba(12, 10, 26, 0.85); border-bottom: 1px solid rgba(124, 58, 237, 0.5); box-shadow: none; }
+.boxed-list { background: rgba(38, 32, 74, 0.55); border: 1px solid rgba(124, 58, 237, 0.45); border-radius: 16px; }
+row { border-radius: 12px; }
+button.suggested-action, button.pill { background: linear-gradient(90deg, #7c3aed, #22d3ee); color: #ffffff; border-radius: 999px; border: none; }
+button { border-radius: 12px; }
+.title-1 { color: #ffffff; text-shadow: 0 0 18px rgba(34, 211, 238, 0.55); }
+"""
+
+
 class WelcomeApp(Adw.Application):
     def __init__(self):
         super().__init__(application_id=APP_ID)
@@ -320,8 +332,23 @@ class WelcomeApp(Adw.Application):
                 open(marker, "w", encoding="utf-8").close()
             except OSError:
                 pass
+        try:
+            Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
+            css = Gtk.CssProvider()
+            css.load_from_data(NEBULA_CSS)
+            Gtk.StyleContext.add_provider_for_display(
+                win_display(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+            )
+        except Exception:
+            pass
         win = self.props.active_window or WelcomeWindow(self, live)
         win.present()
+
+
+def win_display():
+    from gi.repository import Gdk
+
+    return Gdk.Display.get_default()
 
 
 def main() -> int:

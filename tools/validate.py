@@ -27,6 +27,7 @@ REQUIRED = [
     "config/includes.chroot/usr/share/nebulaos/logo.txt",
     "config/includes.chroot/etc/xdg/fastfetch/config.jsonc",
     "config/includes.chroot/etc/xdg/kdeglobals",
+    "config/includes.chroot/usr/share/color-schemes/NebulaDark.colors",
     "config/includes.chroot/etc/xdg/kwinrc",
     "config/includes.chroot/etc/xdg/baloofilerc",
     "config/includes.chroot/etc/xdg/kscreenlockerrc",

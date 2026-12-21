@@ -1,21 +1,53 @@
 #!/bin/sh
-# Runs once per user on the first KDE login: sets the NebulaOS wallpaper.
-marker="$HOME/.config/nebulaos-kde-setup-done"
+# Runs once per user on the first KDE login: NebulaOS wallpaper plus the
+# futuristic layout (floating top bar with app menu, clock and tray,
+# and a floating dock at the bottom).
+marker="$HOME/.config/nebulaos-kde-layout-v2"
 [ -e "$marker" ] && exit 0
 
-# Wait for the desktop to be ready
 for i in $(seq 1 40); do
-  if pgrep -x plasmashell >/dev/null 2>&1; then
-    break
-  fi
+  pgrep -x plasmashell >/dev/null 2>&1 && break
   sleep 1
 done
-sleep 3
+sleep 4
 
 if command -v plasma-apply-wallpaperimage >/dev/null 2>&1; then
   plasma-apply-wallpaperimage /usr/share/backgrounds/nebulaos/nebula.png || true
 fi
 
-mkdir -p "$HOME/.config"
-: > "$marker"
+SCRIPT='
+var old = panels();
+function tryset(fn) { try { fn(); } catch (e) {} }
+
+var top = new Panel();
+top.location = "top";
+top.height = 34;
+tryset(function () { top.floating = true; });
+tryset(function () { top.opacity = "translucent"; });
+tryset(function () { top.hiding = "none"; });
+top.addWidget("org.kde.plasma.kickoff");
+tryset(function () { top.addWidget("org.kde.plasma.appmenu"); });
+top.addWidget("org.kde.plasma.panelspacer");
+top.addWidget("org.kde.plasma.digitalclock");
+top.addWidget("org.kde.plasma.panelspacer");
+top.addWidget("org.kde.plasma.systemtray");
+
+var dock = new Panel();
+dock.location = "bottom";
+dock.height = 56;
+tryset(function () { dock.floating = true; });
+tryset(function () { dock.lengthMode = "fit"; });
+tryset(function () { dock.alignment = "center"; });
+tryset(function () { dock.opacity = "translucent"; });
+tryset(function () { dock.hiding = "dodgewindows"; });
+dock.addWidget("org.kde.plasma.icontasks");
+
+for (var i = 0; i < old.length; i++) { old[i].remove(); }
+'
+
+if busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell \
+     evaluateScript s "$SCRIPT" >/dev/null 2>&1; then
+  mkdir -p "$HOME/.config"
+  : > "$marker"
+fi
 exit 0
