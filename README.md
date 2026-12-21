@@ -1,20 +1,38 @@
-# Lumen OS (working name): Fedora base, own session, Mint/Windows-style desktop
+# NebulaOS
 
-## Build
-./build.sh   (on Fedora, needs ~20 GB free). Test the panel without building:
-  sudo dnf install python3-gobject libwnck3 xprop && python3 lumen-panel.py
+A friendly Linux distro (Debian 13 + GNOME) you build from GitHub with no setup on your computer.
 
-## Roadmap
-1. Phase 1 (this kit): Openbox + picom + Lumen panel/menu + dark theme. Boots to a usable desktop.
-2. Phase 2: own app menu with search and favourites, system tray, settings app, icon/GTK theme "Lumen".
-3. Phase 3: own WM (python-xlib first, then Rust/C with smithay or wlroots for Wayland), swap in lumen-session.
-4. Phase 4: welcome app, installer branding (Anaconda), repo + updates.
+- Familiar desktop with a dock, Files, Settings, Firefox and an app store (Software + Flathub)
+- Wi-Fi, graphics, sound and Bluetooth firmware included, so drivers work out of the box
+- Graphical installer (Calamares) and a Welcome app so you do not need a terminal
+
+## How to build the ISO on GitHub
+
+1. Create a new repository on github.com (Add file > Upload files works for normal folders).
+2. Upload everything from this folder, keeping the same folder structure.
+   The `.github/workflows/build-iso.yml` file must be at exactly that path. If your upload
+   skips the hidden `.github` folder, use Add file > Create new file, type
+   `.github/workflows/build-iso.yml` as the name and paste the contents.
+3. Open the **Actions** tab. If asked, click **I understand my workflows, enable them**.
+4. Pick **Build NebulaOS ISO** on the left, then **Run workflow** > **Run workflow**.
+5. Wait about 40-90 minutes. When the run turns green, open it and download **nebulaos-iso**
+   from the **Artifacts** section at the bottom. Unzip it to get `nebulaos-YYYYMMDD-amd64.iso`.
+6. If the run fails, open it and download the **build-log** artifact to see why.
+
+## Try it
+
+- Virtual machine: create a VM in VirtualBox or VMware with 4 GB RAM and attach the ISO.
+- Real PC: write the ISO to a USB stick with Balena Etcher or Rufus, then boot from the stick.
+- In the live session, click **Install NebulaOS** in the Welcome window.
+
+## Customize
+
+- Apps: add package names to `config/package-lists/nebulaos.list.chroot`.
+- Look and dock: edit `config/includes.chroot/etc/dconf/db/local.d/00-nebulaos`.
+- Welcome window: edit `config/includes.chroot/usr/local/bin/nebulaos-welcome`.
+- Name: change `NebulaOS` and `nebulaos` in `build.sh`.
 
 ## Notes
-- Fedora gives you dnf/rpm, current kernel and drivers. Ubuntu is not needed.
-- Mint look = bottom panel, green accent, categorised menu. Zorin look = rounded corners, translucency, layout switcher (add later).
 
-## Build on GitHub (no local PC needed)
-1. Create a free GitHub repo, upload this whole folder (including the hidden .github folder).
-2. Open the Actions tab, pick "Build Lumen ISO", click Run workflow.
-3. When it finishes (30-60 min), open the run and download the `lumen-iso` artifact.
+- The workflow only validates and builds; check the Actions log if a package name has changed.
+- GitHub Releases limit files to 2 GB, so the ISO is published as a workflow artifact instead.
