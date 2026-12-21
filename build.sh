@@ -31,6 +31,7 @@ rsvg-convert -w 2560 -h 1440 assets/wallpaper.svg -o config/includes.chroot/usr/
 rsvg-convert -w 256 -h 256 assets/logo.svg -o config/includes.chroot/usr/share/plymouth/themes/nebulaos/logo.png
 rsvg-convert -w 360 -h 360 assets/ring.svg -o config/includes.chroot/usr/share/plymouth/themes/nebulaos/ring.png
 rsvg-convert -w 256 -h 256 assets/logo.svg -o config/includes.chroot/usr/share/nebulaos/logo.png
+rsvg-convert -w 1920 -h 1080 assets/boot-bg.svg -o config/includes.chroot/usr/share/nebulaos/grub-bg.png
 cp assets/logo.svg config/includes.chroot/usr/share/nebulaos/logo.svg
 
 echo "==> Configuring live-build"
@@ -48,7 +49,7 @@ lb config noauto \
   --iso-publisher "NebulaOS Project" \
   --iso-volume "NebulaOS" \
   --image-name "nebulaos" \
-  --bootappend-live "boot=live components quiet splash hostname=nebulaos locales=en_US.UTF-8 keyboard-layouts=us"
+  --bootappend-live "boot=live components quiet hostname=nebulaos locales=en_US.UTF-8 keyboard-layouts=us"
 
 echo "==> Branding boot menus"
 if [ -d /usr/share/live/build/bootloaders ]; then
@@ -65,6 +66,9 @@ fi
 
 echo "==> Building ISO (this takes a while)"
 lb build 2>&1 | tee build.log
+
+echo "==> Leftover 'Debian' text in boot menus (should be empty)"
+grep -rIn 'Debian' binary/isolinux binary/boot binary/EFI 2>/dev/null | head -n 40 || true
 
 ISO="$(ls -1 ./*.iso | head -n 1)"
 STAMP="$(date +%Y%m%d)"

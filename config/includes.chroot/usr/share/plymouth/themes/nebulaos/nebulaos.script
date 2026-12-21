@@ -1,0 +1,31 @@
+# NebulaOS boot animation: a spinning ring around a softly pulsing logo.
+
+Window.SetBackgroundTopColor(0.02, 0.02, 0.06);
+Window.SetBackgroundBottomColor(0.07, 0.03, 0.16);
+
+screen_w = Window.GetWidth();
+screen_h = Window.GetHeight();
+cx = screen_w / 2;
+cy = screen_h / 2;
+
+logo.image = Image("logo.png");
+logo.sprite = Sprite(logo.image);
+logo.sprite.SetPosition(cx - logo.image.GetWidth() / 2, cy - logo.image.GetHeight() / 2, 10);
+
+ring.image = Image("ring.png");
+ring.sprite = Sprite();
+ring.angle = 0;
+
+frame = 0;
+
+fun refresh_callback() {
+    frame = frame + 1;
+    ring.angle = ring.angle + 0.05;
+    rotated = ring.image.Rotate(ring.angle);
+    ring.sprite.SetImage(rotated);
+    ring.sprite.SetPosition(cx - rotated.GetWidth() / 2, cy - rotated.GetHeight() / 2, 5);
+    pulse = 0.75 + 0.25 * Math.Sin(frame / 20);
+    logo.sprite.SetOpacity(pulse);
+}
+
+Plymouth.SetRefreshFunction(refresh_callback);

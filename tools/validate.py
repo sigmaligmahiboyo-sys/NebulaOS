@@ -18,6 +18,21 @@ REQUIRED = [
     "config/includes.chroot/etc/xdg/autostart/nebulaos-welcome.desktop",
     "config/includes.chroot/usr/share/applications/nebulaos-welcome.desktop",
     "config/includes.chroot/usr/local/bin/nebulaos-welcome",
+    "config/hooks/live/0200-nebulaos-branding.hook.chroot",
+    "config/includes.chroot/usr/share/plymouth/themes/nebulaos/nebulaos.plymouth",
+    "config/includes.chroot/usr/share/plymouth/themes/nebulaos/nebulaos.script",
+    "config/includes.chroot/usr/share/gnome-background-properties/nebulaos.xml",
+    "config/includes.chroot/etc/dconf/profile/gdm",
+    "config/includes.chroot/etc/dconf/db/gdm.d/99-nebulaos",
+    "config/includes.chroot/etc/skel/.config/gtk-4.0/gtk.css",
+    "config/hooks/live/0300-nebulaos-finish.hook.chroot",
+    "config/hooks/live/0300-nebulaos-brand-binary.hook.binary",
+    "config/includes.chroot/etc/default/grub.d/nebulaos.cfg",
+    "config/includes.chroot/etc/skel/.config/gnome-initial-setup-done",
+    "assets/wallpaper.svg",
+    "assets/logo.svg",
+    "assets/ring.svg",
+    "assets/boot-bg.svg",
 ]
 
 errors = []
@@ -53,7 +68,10 @@ if py.is_file():
         check(False, "nebulaos-welcome compiles: " + str(err))
 
 # Shell scripts parse
-for rel in ("build.sh", "config/hooks/live/0100-nebulaos-setup.hook.chroot"):
+for rel in ("build.sh", "config/hooks/live/0100-nebulaos-setup.hook.chroot",
+            "config/hooks/live/0200-nebulaos-branding.hook.chroot",
+            "config/hooks/live/0300-nebulaos-finish.hook.chroot",
+            "config/hooks/live/0300-nebulaos-brand-binary.hook.binary"):
     p = ROOT / rel
     if p.is_file():
         shell = "bash" if rel.endswith(".sh") else "sh"
@@ -66,6 +84,18 @@ for rel in REQUIRED:
         p = ROOT / rel
         if p.is_file():
             check(p.read_text(encoding="utf-8").startswith("[Desktop Entry]"), "desktop header " + rel)
+
+# SVG artwork and XML files are well-formed
+import xml.etree.ElementTree as ET
+xml_files = sorted((ROOT / "assets").glob("*.svg")) + [
+    ROOT / "config/includes.chroot/usr/share/gnome-background-properties/nebulaos.xml"]
+for xp in xml_files:
+    if xp.is_file():
+        try:
+            ET.parse(xp)
+            check(True, "well-formed " + xp.name)
+        except ET.ParseError as err:
+            check(False, "well-formed " + xp.name + ": " + str(err))
 
 # Package list has real entries
 pl = ROOT / "config/package-lists/nebulaos.list.chroot"

@@ -69,3 +69,8 @@ ntfs-3g
 exfatprogs
 gvfs-backends
 power-profiles-daemon
+
+# --- Branding: boot animation and artwork tools ---
+plymouth
+librsvg2-bin
+librsvg2-common

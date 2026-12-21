@@ -1,0 +1,83 @@
+#!/bin/sh
+# Runs inside the chroot: replaces Debian branding with NebulaOS branding.
+set -e
+
+# ---- System identity (About page, login screen, boot messages) ----
+cat > /usr/lib/os-release <<'EOF'
+PRETTY_NAME="NebulaOS 1.1"
+NAME="NebulaOS"
+VERSION_ID="1.1"
+VERSION="1.1"
+VERSION_CODENAME=trixie
+ID=nebulaos
+ID_LIKE=debian
+HOME_URL="https://github.com/"
+SUPPORT_URL="https://github.com/"
+BUG_REPORT_URL="https://github.com/"
+EOF
+ln -sf ../usr/lib/os-release /etc/os-release
+printf 'NebulaOS \\n \\l\n\n' > /etc/issue
+printf 'NebulaOS\n' > /etc/issue.net
+
+# Name shown in the boot menu of the installed system
+if [ -f /etc/default/grub ]; then
+  sed -i 's|^GRUB_DISTRIBUTOR=.*|GRUB_DISTRIBUTOR="NebulaOS"|' /etc/default/grub
+fi
+
+# ---- Installer (Calamares): own branding, no "Debian" ----
+for settings in /etc/calamares/settings.conf /usr/share/calamares/settings.conf; do
+  if [ -f "$settings" ]; then
+    sed -i 's/^branding:.*/branding: nebulaos/' "$settings"
+  fi
+done
+
+for conf in /etc/calamares/modules/bootloader.conf /usr/share/calamares/modules/bootloader.conf; do
+  if [ -f "$conf" ]; then
+    sed -i 's/^efiBootloaderId:.*/efiBootloaderId: "nebulaos"/' "$conf"
+  fi
+done
+
+desc="$(find /etc/calamares /usr/share/calamares -name branding.desc 2>/dev/null | head -n 1)"
+if [ -n "$desc" ]; then
+  src="$(dirname "$desc")"
+  dst=/etc/calamares/branding/nebulaos
+  if [ "$src" != "$dst" ]; then
+    mkdir -p "$dst"
+    cp -a "$src"/. "$dst"/
+  fi
+
+  find "$dst" -type f \( -name '*.desc' -o -name '*.qml' -o -name '*.conf' -o -name '*.js' \) \
+    -exec sed -i 's#Debian GNU/Linux#NebulaOS#g; s#Debian#NebulaOS#g' {} +
+
+  sed -i 's/^componentName:.*/componentName:   nebulaos/' "$dst/branding.desc"
+  sed -i -E 's/^([[:space:]]+)(version|shortVersion):.*/\1\2: "1.1"/' "$dst/branding.desc"
+  sed -i -E 's/^([[:space:]]+)(versionedName|shortVersionedName):.*/\1\2: "NebulaOS 1.1"/' "$dst/branding.desc"
+  sed -i -E 's#^([[:space:]]+)(productUrl|supportUrl|knownIssuesUrl|releaseNotesUrl|donateUrl):.*#\1\2: "https://github.com"#' "$dst/branding.desc"
+
+  # Swap the logo images for the NebulaOS logo (keeping each image's size)
+  for key in productLogo productIcon productWelcome productBanner; do
+    line="$(grep -E "^[[:space:]]*$key:" "$dst/branding.desc" | head -n 1 || true)"
+    [ -n "$line" ] || continue
+    img="$(echo "$line" | sed -E "s/^[^:]*:[[:space:]]*//; s/[[:space:]]*#.*//; s/[\"']//g")"
+    case "$img" in
+      *.png) ;;
+      *) continue ;;
+    esac
+    [ -f "$dst/$img" ] || continue
+    dims="$(python3 -c 'import struct,sys; d=open(sys.argv[1],"rb").read(24); print(*struct.unpack(">II", d[16:24]))' "$dst/$img" 2>/dev/null || true)"
+    [ -n "$dims" ] || continue
+    w="${dims% *}"
+    h="${dims#* }"
+    rsvg-convert -w "$w" -h "$h" --keep-aspect-ratio /usr/share/nebulaos/logo.svg -o "$dst/$img" || true
+  done
+fi
+
+# ---- Boot animation (Plymouth) ----
+if command -v plymouth-set-default-theme >/dev/null 2>&1; then
+  plymouth-set-default-theme -R nebulaos || true
+fi
+
+# Refresh desktop defaults (wallpaper, login logo)
+dconf update || true
+
+exit 0

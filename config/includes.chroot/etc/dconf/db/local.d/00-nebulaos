@@ -3,9 +3,11 @@ favorite-apps=['firefox-esr.desktop', 'org.gnome.Nautilus.desktop', 'org.gnome.S
 enabled-extensions=['dash-to-dock@micxgx.gmail.com']
 
 [org/gnome/desktop/interface]
-color-scheme='default'
+color-scheme='prefer-dark'
 icon-theme='Papirus'
 enable-hot-corners=false
+accent-color='purple'
+enable-animations=true
 
 [org/gnome/desktop/wm/preferences]
 button-layout='appmenu:minimize,maximize,close'
@@ -15,6 +17,12 @@ dock-position='BOTTOM'
 extend-height=false
 dash-max-icon-size=48
 transparency-mode='FIXED'
+background-opacity=0.6
+animate-show-apps=true
+click-action='minimize-or-previews'
+running-indicator-style='DOTS'
+show-trash=false
+custom-theme-shrink=true
 
 [org/gnome/desktop/peripherals/touchpad]
 tap-to-click=true
@@ -22,6 +30,13 @@ natural-scroll=true
 
 [org/gnome/desktop/screensaver]
 lock-enabled=false
+picture-uri='file:///usr/share/backgrounds/nebulaos/nebula.png'
 
 [org/gnome/desktop/session]
 idle-delay=uint32 900
+
+[org/gnome/desktop/background]
+picture-uri='file:///usr/share/backgrounds/nebulaos/nebula.png'
+picture-uri-dark='file:///usr/share/backgrounds/nebulaos/nebula.png'
+picture-options='zoom'
+primary-color='#05060f'

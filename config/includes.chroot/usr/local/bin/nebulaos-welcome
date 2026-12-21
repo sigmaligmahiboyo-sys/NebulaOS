@@ -4,17 +4,28 @@
 Shows on the live ISO (install, Wi-Fi, hardware check, apps). Use --force to
 open it on an installed system too.
 """
+import os
 import shutil
 import subprocess
 import sys
+import threading
 
 import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gtk  # noqa: E402
+from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 APP_ID = "org.nebulaos.Welcome"
+
+# (name shown, Debian package that installs the whole desktop)
+DESKTOPS = [
+    ("KDE Plasma", "task-kde-desktop"),
+    ("XFCE", "task-xfce-desktop"),
+    ("Cinnamon", "task-cinnamon-desktop"),
+    ("MATE", "task-mate-desktop"),
+    ("LXQt", "task-lxqt-desktop"),
+]
 
 
 def is_live_session() -> bool:
@@ -134,6 +145,23 @@ class WelcomeWindow(Adw.ApplicationWindow):
         )
         page.append(listbox)
 
+        if not live:
+            extra_title = Gtk.Label(label="Try another desktop")
+            extra_title.add_css_class("heading")
+            extra_title.set_xalign(0)
+            page.append(extra_title)
+            desk_list = Gtk.ListBox()
+            desk_list.set_selection_mode(Gtk.SelectionMode.NONE)
+            desk_list.add_css_class("boxed-list")
+            for name, pkg in DESKTOPS:
+                self.add_row(
+                    desk_list,
+                    name,
+                    "Download and add " + name + " (needs internet)",
+                    lambda n=name, p=pkg: self.on_add_desktop(n, p),
+                )
+            page.append(desk_list)
+
         scroller = Gtk.ScrolledWindow()
         scroller.set_vexpand(True)
         scroller.set_child(page)
@@ -164,6 +192,66 @@ class WelcomeWindow(Adw.ApplicationWindow):
         self.launch(["sudo", "-E", "calamares"])
         self.toast("Starting the installer...")
 
+    def on_add_desktop(self, name, package):
+        if shutil.which("pkexec") is None:
+            self.toast("Could not find pkexec, so desktops cannot be added here")
+            return
+        dialog = Adw.AlertDialog(
+            heading="Add " + name + "?",
+            body="This downloads 1 to 2 GB and needs internet. Afterwards you pick it "
+            "from the login screen.",
+        )
+        dialog.add_response("cancel", "Cancel")
+        dialog.add_response("install", "Install")
+        dialog.set_response_appearance("install", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("install")
+        dialog.set_close_response("cancel")
+
+        def on_response(_dialog, response):
+            if response == "install":
+                self.start_install(name, package)
+
+        dialog.connect("response", on_response)
+        dialog.present(self)
+
+    def start_install(self, name, package):
+        self.toast("Installing " + name + "... this can take a while")
+        thread = threading.Thread(
+            target=self.install_worker, args=(name, package), daemon=True
+        )
+        thread.start()
+
+    def install_worker(self, name, package):
+        cmd = [
+            "pkexec",
+            "env",
+            "DEBIAN_FRONTEND=noninteractive",
+            "sh",
+            "-c",
+            "apt-get update && apt-get install -y " + package,
+        ]
+        try:
+            result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+            ok = result.returncode == 0
+        except OSError:
+            ok = False
+        GLib.idle_add(self.install_done, name, ok)
+
+    def install_done(self, name, ok):
+        if ok:
+            heading = name + " is ready"
+            body = (
+                "Log out, click your name on the login screen, then click the gear "
+                "icon and choose " + name + "."
+            )
+        else:
+            heading = "Could not install " + name
+            body = "It did not finish. Check your internet connection and try again."
+        dialog = Adw.AlertDialog(heading=heading, body=body)
+        dialog.add_response("ok", "OK")
+        dialog.present(self)
+        return False
+
     def on_hardware(self):
         dialog = Adw.AlertDialog(heading="Your hardware", body=hardware_report())
         dialog.add_response("ok", "OK")
@@ -178,7 +266,15 @@ class WelcomeApp(Adw.Application):
     def do_activate(self):
         live = is_live_session()
         if not live and not self.force:
-            return
+            # On the installed system, show the welcome window only once
+            marker = os.path.expanduser("~/.config/nebulaos-welcome-done")
+            if os.path.exists(marker):
+                return
+            try:
+                os.makedirs(os.path.dirname(marker), exist_ok=True)
+                open(marker, "w", encoding="utf-8").close()
+            except OSError:
+                pass
         win = self.props.active_window or WelcomeWindow(self, live)
         win.present()
 
