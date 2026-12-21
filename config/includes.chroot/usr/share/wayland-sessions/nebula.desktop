@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Nebula DE
+Comment=The NebulaOS desktop: floating taskbar, start menu, quick tray, music and system monitor
+Exec=/usr/local/bin/nebulaos-session
+TryExec=/usr/local/bin/nebulaos-session
+DesktopNames=KDE

@@ -1,8 +1,11 @@
 #!/bin/sh
-# Runs once per user on the first KDE login: NebulaOS wallpaper plus the
-# futuristic layout (floating top bar with app menu, clock and tray,
-# and a floating dock at the bottom).
-marker="$HOME/.config/nebulaos-kde-layout-v2"
+# Runs on login. Sets the wallpaper once, and inside the Nebula DE session
+# builds the Nebula layout once per user:
+#   top bar    : app menu + centred clock
+#   bottom bar : start menu, app taskbar, music controls, live CPU and memory
+#                monitor, tray icons (Wi-Fi, Bluetooth, volume, battery)
+[ -e "$XDG_RUNTIME_DIR/nebulaos-session" ] || exit 0
+marker="$HOME/.config/nebulaos-nebula-layout-v3"
 [ -e "$marker" ] && exit 0
 
 for i in $(seq 1 40); do
@@ -18,29 +21,32 @@ fi
 SCRIPT='
 var old = panels();
 function tryset(fn) { try { fn(); } catch (e) {} }
+function widget(p, id) { tryset(function () { p.addWidget(id); }); }
 
 var top = new Panel();
 top.location = "top";
-top.height = 34;
+top.height = 32;
 tryset(function () { top.floating = true; });
 tryset(function () { top.opacity = "translucent"; });
-tryset(function () { top.hiding = "none"; });
-top.addWidget("org.kde.plasma.kickoff");
-tryset(function () { top.addWidget("org.kde.plasma.appmenu"); });
-top.addWidget("org.kde.plasma.panelspacer");
-top.addWidget("org.kde.plasma.digitalclock");
-top.addWidget("org.kde.plasma.panelspacer");
-top.addWidget("org.kde.plasma.systemtray");
+widget(top, "org.kde.plasma.appmenu");
+widget(top, "org.kde.plasma.panelspacer");
+widget(top, "org.kde.plasma.digitalclock");
+widget(top, "org.kde.plasma.panelspacer");
 
-var dock = new Panel();
-dock.location = "bottom";
-dock.height = 56;
-tryset(function () { dock.floating = true; });
-tryset(function () { dock.lengthMode = "fit"; });
-tryset(function () { dock.alignment = "center"; });
-tryset(function () { dock.opacity = "translucent"; });
-tryset(function () { dock.hiding = "dodgewindows"; });
-dock.addWidget("org.kde.plasma.icontasks");
+var bar = new Panel();
+bar.location = "bottom";
+bar.height = 54;
+tryset(function () { bar.floating = true; });
+tryset(function () { bar.opacity = "translucent"; });
+tryset(function () { bar.lengthMode = "custom"; });
+widget(bar, "org.kde.plasma.kickoff");
+widget(bar, "org.kde.plasma.icontasks");
+widget(bar, "org.kde.plasma.panelspacer");
+widget(bar, "org.kde.plasma.mediacontroller");
+widget(bar, "org.kde.plasma.systemmonitor.cpu");
+widget(bar, "org.kde.plasma.systemmonitor.memory");
+widget(bar, "org.kde.plasma.systemtray");
+widget(bar, "org.kde.plasma.showdesktop");
 
 for (var i = 0; i < old.length; i++) { old[i].remove(); }
 '

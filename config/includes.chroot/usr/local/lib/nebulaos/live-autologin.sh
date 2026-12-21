@@ -4,7 +4,7 @@ mkdir -p /etc/sddm.conf.d
 cat > /etc/sddm.conf.d/zz-nebulaos-live.conf <<'EOF'
 [Autologin]
 User=user
-Session=plasma.desktop
+Session=nebula.desktop
 Relogin=false
 EOF
 exit 0

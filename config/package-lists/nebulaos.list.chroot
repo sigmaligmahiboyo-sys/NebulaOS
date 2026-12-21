@@ -89,3 +89,12 @@ va-driver-all
 
 # --- Less lag: compressed memory ---
 systemd-zram-generator
+# Nebula DE tray, music and monitor widgets
+plasma-nm
+bluedevil
+plasma-pa
+powerdevil
+plasma-systemmonitor
+libksysguard-bin
+kdeplasma-addons
+kwin-addons
