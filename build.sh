@@ -17,11 +17,21 @@ apt-get update
 apt-get install -y --no-install-recommends \
   live-build debootstrap squashfs-tools xorriso mtools dosfstools \
   isolinux syslinux syslinux-common grub-pc-bin grub-efi-amd64-bin \
-  ca-certificates debian-archive-keyring cpio zstd gnupg rsync file
+  ca-certificates debian-archive-keyring cpio zstd gnupg rsync file librsvg2-bin
 
 echo "==> Making hooks and tools executable"
 find config/hooks -type f -exec chmod +x {} \;
 chmod +x config/includes.chroot/usr/local/bin/* tools/*.py || true
+
+echo "==> Rendering NebulaOS artwork"
+install -d config/includes.chroot/usr/share/backgrounds/nebulaos \
+  config/includes.chroot/usr/share/plymouth/themes/nebulaos \
+  config/includes.chroot/usr/share/nebulaos
+rsvg-convert -w 2560 -h 1440 assets/wallpaper.svg -o config/includes.chroot/usr/share/backgrounds/nebulaos/nebula.png
+rsvg-convert -w 256 -h 256 assets/logo.svg -o config/includes.chroot/usr/share/plymouth/themes/nebulaos/logo.png
+rsvg-convert -w 360 -h 360 assets/ring.svg -o config/includes.chroot/usr/share/plymouth/themes/nebulaos/ring.png
+rsvg-convert -w 256 -h 256 assets/logo.svg -o config/includes.chroot/usr/share/nebulaos/logo.png
+cp assets/logo.svg config/includes.chroot/usr/share/nebulaos/logo.svg
 
 echo "==> Configuring live-build"
 lb config noauto \
@@ -38,7 +48,20 @@ lb config noauto \
   --iso-publisher "NebulaOS Project" \
   --iso-volume "NebulaOS" \
   --image-name "nebulaos" \
-  --bootappend-live "boot=live components quiet hostname=nebulaos locales=en_US.UTF-8 keyboard-layouts=us"
+  --bootappend-live "boot=live components quiet splash hostname=nebulaos locales=en_US.UTF-8 keyboard-layouts=us"
+
+echo "==> Branding boot menus"
+if [ -d /usr/share/live/build/bootloaders ]; then
+  mkdir -p config/bootloaders
+  cp -r /usr/share/live/build/bootloaders/. config/bootloaders/
+  grep -rIl 'Debian' config/bootloaders | xargs -r sed -i 's#Debian GNU/Linux#NebulaOS#g; s#Debian#NebulaOS#g'
+  find config/bootloaders -type f \( -name 'splash.png' -o -name 'background.png' \) | while read -r img; do
+    dims="$(file "$img" | sed -n 's/.*, \([0-9][0-9]*\) x \([0-9][0-9]*\),.*/\1 \2/p')"
+    [ -n "$dims" ] || continue
+    read -r w h <<< "$dims"
+    rsvg-convert -w "$w" -h "$h" assets/boot-bg.svg -o "$img"
+  done
+fi
 
 echo "==> Building ISO (this takes a while)"
 lb build 2>&1 | tee build.log
