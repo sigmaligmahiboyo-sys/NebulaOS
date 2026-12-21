@@ -1,0 +1,21 @@
+#!/bin/sh
+# Runs inside the chroot last: adds the extra apps/desktops pages to the
+# installer, turns on the live-session auto login and the login manager.
+set -e
+
+chmod +x /usr/local/lib/nebulaos/*.sh /usr/local/lib/nebulaos/*.py /usr/local/bin/nebulaos-* 2>/dev/null || true
+
+if [ -f /usr/local/lib/nebulaos/configure-calamares.py ]; then
+  python3 /usr/local/lib/nebulaos/configure-calamares.py || echo "WARNING: could not add the extra pages to the installer"
+fi
+
+systemctl enable nebulaos-live-autologin.service || true
+if [ -f /usr/lib/systemd/system/sddm.service ] || [ -f /lib/systemd/system/sddm.service ]; then
+  systemctl enable sddm.service || true
+fi
+
+echo "---- NebulaOS installer sequence ----"
+grep -n -A14 '^sequence' /etc/calamares/settings.conf 2>/dev/null | head -n 40 || true
+echo "---- end ----"
+
+exit 0

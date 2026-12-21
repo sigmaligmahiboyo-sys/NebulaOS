@@ -2,9 +2,6 @@
 # Runs inside the chroot while the ISO is built.
 set -e
 
-# Apply default desktop settings (dock, icons, theme)
-dconf update
-
 # Add Flathub so the app store has lots of apps out of the box
 flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo || true
 

@@ -18,13 +18,15 @@ from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 APP_ID = "org.nebulaos.Welcome"
 
-# (name shown, Debian package that installs the whole desktop)
+# (name shown, Debian packages that install the whole desktop)
+# KDE Plasma is already your desktop; these are the others you can switch to.
 DESKTOPS = [
-    ("KDE Plasma", "task-kde-desktop"),
+    ("GNOME", "gnome-core"),
     ("XFCE", "task-xfce-desktop"),
     ("Cinnamon", "task-cinnamon-desktop"),
     ("MATE", "task-mate-desktop"),
     ("LXQt", "task-lxqt-desktop"),
+    ("Hyprland", "hyprland kitty waybar wofi"),
 ]
 
 
@@ -122,7 +124,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
             listbox,
             "Wi-Fi and network",
             "Connect to the internet",
-            lambda: self.launch(["gnome-control-center", "wifi"]),
+            lambda: self.launch(["systemsettings"]),
         )
         self.add_row(
             listbox,
@@ -140,19 +142,19 @@ class WelcomeWindow(Adw.ApplicationWindow):
             listbox,
             "Get apps",
             "Open the app store",
-            lambda: self.launch(["gnome-software"]),
+            lambda: self.launch(["plasma-discover"]),
         )
         self.add_row(
             listbox,
             "Files",
             "Open your files and folders",
-            lambda: self.launch(["nautilus"]),
+            lambda: self.launch(["dolphin"]),
         )
         self.add_row(
             listbox,
             "Settings",
             "Change how NebulaOS looks and works",
-            lambda: self.launch(["gnome-control-center"]),
+            lambda: self.launch(["systemsettings"]),
         )
         page.append(listbox)
 
@@ -236,7 +238,13 @@ class WelcomeWindow(Adw.ApplicationWindow):
         dialog = Adw.AlertDialog(
             heading="Add " + name + "?",
             body="This downloads 1 to 2 GB and needs internet. Afterwards you pick it "
-            "from the login screen.",
+            "from the session menu on the login screen."
+            + (
+                " Hyprland is a keyboard-driven tiling desktop for advanced users and "
+                "may not be available in every release."
+                if name == "Hyprland"
+                else ""
+            ),
         )
         dialog.add_response("cancel", "Cancel")
         dialog.add_response("install", "Install")
@@ -278,8 +286,8 @@ class WelcomeWindow(Adw.ApplicationWindow):
         if ok:
             heading = name + " is ready"
             body = done_body or (
-                "Log out, click your name on the login screen, then click the gear "
-                "icon and choose " + name + "."
+                "Log out, then pick " + name + " from the session menu on the login "
+                "screen (bottom left)."
             )
         else:
             heading = "Could not install " + name

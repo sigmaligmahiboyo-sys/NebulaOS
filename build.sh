@@ -19,9 +19,35 @@ apt-get install -y --no-install-recommends \
   isolinux syslinux syslinux-common grub-pc-bin grub-efi-amd64-bin \
   ca-certificates debian-archive-keyring cpio zstd gnupg rsync file librsvg2-bin
 
+echo "==> Checking package names against the Debian archive"
+for srcfile in /etc/apt/sources.list.d/debian.sources; do
+  [ -f "$srcfile" ] && sed -i 's/^Components: main$/Components: main contrib non-free non-free-firmware/' "$srcfile"
+done
+[ -f /etc/apt/sources.list ] && sed -i -E 's/^(deb .* trixie[a-z-]* main)$/\1 contrib non-free non-free-firmware/' /etc/apt/sources.list
+apt-get update
+if apt-cache show firmware-misc-nonfree >/dev/null 2>&1; then
+  for list in config/package-lists/*.list.chroot; do
+    tmp="$(mktemp)"
+    while IFS= read -r line || [ -n "$line" ]; do
+      pkg="$(echo "$line" | sed 's/#.*//' | tr -d '[:space:]')"
+      if [ -z "$pkg" ]; then
+        echo "$line" >> "$tmp"
+      elif apt-cache show "$pkg" >/dev/null 2>&1; then
+        echo "$line" >> "$tmp"
+      else
+        echo "WARNING: package '$pkg' was not found in trixie, leaving it out"
+      fi
+    done < "$list"
+    mv "$tmp" "$list"
+  done
+else
+  echo "NOTE: non-free sources not available here, skipping the package name check"
+fi
+
 echo "==> Making hooks and tools executable"
 find config/hooks -type f -exec chmod +x {} \;
 chmod +x config/includes.chroot/usr/local/bin/* tools/*.py || true
+chmod +x config/includes.chroot/usr/local/lib/nebulaos/* || true
 
 echo "==> Rendering NebulaOS artwork"
 install -d config/includes.chroot/usr/share/backgrounds/nebulaos \
@@ -31,7 +57,8 @@ rsvg-convert -w 2560 -h 1440 assets/wallpaper.svg -o config/includes.chroot/usr/
 rsvg-convert -w 256 -h 256 assets/logo.svg -o config/includes.chroot/usr/share/plymouth/themes/nebulaos/logo.png
 rsvg-convert -w 360 -h 360 assets/ring.svg -o config/includes.chroot/usr/share/plymouth/themes/nebulaos/ring.png
 rsvg-convert -w 256 -h 256 assets/logo.svg -o config/includes.chroot/usr/share/nebulaos/logo.png
-rsvg-convert -w 1920 -h 1080 assets/boot-bg.svg -o config/includes.chroot/usr/share/nebulaos/grub-bg.png
+install -d config/includes.chroot/usr/share/grub/themes/nebulaos
+rsvg-convert -w 1920 -h 1080 assets/grub-bg.svg -o config/includes.chroot/usr/share/grub/themes/nebulaos/background.png
 cp assets/logo.svg config/includes.chroot/usr/share/nebulaos/logo.svg
 install -d config/includes.chroot/usr/share/icons/hicolor/scalable/apps
 cp assets/logo.svg config/includes.chroot/usr/share/icons/hicolor/scalable/apps/nebulaos-logo.svg

@@ -1,29 +1,35 @@
 # NebulaOS package list (Debian 13 "trixie")
+# build.sh skips any name the Debian archive does not know and says so in the build log.
 
-# --- Desktop: GNOME, modern and familiar ---
-gnome-core
-gdm3
-gnome-tweaks
-gnome-shell-extension-dashtodock
+# --- Desktop: KDE Plasma (default) ---
+kde-plasma-desktop
+sddm
 papirus-icon-theme
 fonts-noto
 fonts-noto-color-emoji
-xdg-user-dirs-gtk
+xdg-user-dirs
+xdg-desktop-portal-kde
+xdg-desktop-portal-gtk
+breeze-gtk-theme
+kde-config-gtk-style
 
 # --- Everyday apps ---
 firefox-esr
-nautilus
-gnome-control-center
-gnome-text-editor
-gnome-disk-utility
-gnome-calculator
-loupe
-evince
-file-roller
+plasma-browser-integration
+dolphin
+konsole
+kate
+ark
+gwenview
+okular
+spectacle
+kcalc
+partitionmanager
 
 # --- App store (Debian packages + Flathub) ---
-gnome-software
-gnome-software-plugin-flatpak
+plasma-discover
+plasma-discover-backend-flatpak
+packagekit
 flatpak
 fwupd
 
@@ -38,6 +44,7 @@ live-config-systemd
 sudo
 python3
 python3-gi
+python3-yaml
 gir1.2-gtk-4.0
 gir1.2-adw-1
 
@@ -60,13 +67,11 @@ usbutils
 
 # --- Networking, Bluetooth, printing, storage ---
 network-manager
-network-manager-gnome
 bluez
 cups
-system-config-printer
+print-manager
 ntfs-3g
 exfatprogs
-gvfs-backends
 power-profiles-daemon
 
 # --- Branding: boot animation and artwork tools ---
@@ -81,3 +86,6 @@ qemu-guest-agent
 
 # --- Video acceleration for Intel, AMD and NVIDIA (open drivers) ---
 va-driver-all
+
+# --- Less lag: compressed memory ---
+systemd-zram-generator

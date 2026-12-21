@@ -1,0 +1,10 @@
+[General]
+ColorScheme=BreezeDark
+AccentColor=124,58,237
+
+[KDE]
+LookAndFeelPackage=org.kde.breezedark.desktop
+AnimationDurationFactor=0.7
+
+[Icons]
+Theme=Papirus-Dark

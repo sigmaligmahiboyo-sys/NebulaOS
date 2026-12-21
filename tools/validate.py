@@ -13,28 +13,37 @@ REQUIRED = [
     ".github/workflows/build-iso.yml",
     "config/package-lists/nebulaos.list.chroot",
     "config/hooks/live/0100-nebulaos-setup.hook.chroot",
-    "config/includes.chroot/etc/dconf/profile/user",
-    "config/includes.chroot/etc/dconf/db/local.d/00-nebulaos",
+    "config/hooks/live/0200-nebulaos-branding.hook.chroot",
+    "config/hooks/live/0300-nebulaos-finish.hook.chroot",
+    "config/hooks/live/0300-nebulaos-brand-binary.hook.binary",
+    "config/hooks/live/0400-nebulaos-installer-pages.hook.chroot",
     "config/includes.chroot/etc/xdg/autostart/nebulaos-welcome.desktop",
     "config/includes.chroot/usr/share/applications/nebulaos-welcome.desktop",
     "config/includes.chroot/usr/local/bin/nebulaos-welcome",
-    "config/hooks/live/0200-nebulaos-branding.hook.chroot",
     "config/includes.chroot/usr/share/plymouth/themes/nebulaos/nebulaos.plymouth",
     "config/includes.chroot/usr/share/plymouth/themes/nebulaos/nebulaos.script",
-    "config/includes.chroot/usr/share/gnome-background-properties/nebulaos.xml",
-    "config/includes.chroot/etc/dconf/profile/gdm",
-    "config/includes.chroot/etc/dconf/db/gdm.d/99-nebulaos",
-    "config/includes.chroot/etc/skel/.config/gtk-4.0/gtk.css",
-    "config/hooks/live/0300-nebulaos-finish.hook.chroot",
-    "config/hooks/live/0300-nebulaos-brand-binary.hook.binary",
     "config/includes.chroot/etc/default/grub.d/nebulaos.cfg",
-    "config/includes.chroot/etc/skel/.config/gnome-initial-setup-done",
+    "config/includes.chroot/usr/share/grub/themes/nebulaos/theme.txt",
     "config/includes.chroot/usr/share/nebulaos/logo.txt",
     "config/includes.chroot/etc/xdg/fastfetch/config.jsonc",
+    "config/includes.chroot/etc/xdg/kdeglobals",
+    "config/includes.chroot/etc/xdg/kwinrc",
+    "config/includes.chroot/etc/xdg/baloofilerc",
+    "config/includes.chroot/etc/xdg/kscreenlockerrc",
+    "config/includes.chroot/etc/xdg/ksplashrc",
+    "config/includes.chroot/etc/xdg/autostart/nebulaos-first-run.desktop",
+    "config/includes.chroot/usr/local/bin/nebulaos-first-run",
+    "config/includes.chroot/usr/share/sddm/themes/breeze/theme.conf.user",
+    "config/includes.chroot/etc/sddm.conf.d/nebulaos.conf",
+    "config/includes.chroot/etc/systemd/system/nebulaos-live-autologin.service",
+    "config/includes.chroot/etc/systemd/zram-generator.conf",
+    "config/includes.chroot/usr/local/lib/nebulaos/live-autologin.sh",
+    "config/includes.chroot/usr/local/lib/nebulaos/configure-calamares.py",
     "assets/wallpaper.svg",
     "assets/logo.svg",
     "assets/ring.svg",
     "assets/boot-bg.svg",
+    "assets/grub-bg.svg",
 ]
 
 errors = []
@@ -61,19 +70,24 @@ if wf.is_file():
         check(False, "workflow YAML parses: " + str(err))
 
 # Python compiles
-py = ROOT / "config/includes.chroot/usr/local/bin/nebulaos-welcome"
-if py.is_file():
-    try:
-        compile(py.read_text(encoding="utf-8"), str(py), "exec")
-        check(True, "nebulaos-welcome compiles")
-    except SyntaxError as err:
-        check(False, "nebulaos-welcome compiles: " + str(err))
+for py_rel in ("config/includes.chroot/usr/local/bin/nebulaos-welcome",
+               "config/includes.chroot/usr/local/lib/nebulaos/configure-calamares.py"):
+    py = ROOT / py_rel
+    if py.is_file():
+        try:
+            compile(py.read_text(encoding="utf-8"), str(py), "exec")
+            check(True, py.name + " compiles")
+        except SyntaxError as err:
+            check(False, py.name + " compiles: " + str(err))
 
 # Shell scripts parse
 for rel in ("build.sh", "config/hooks/live/0100-nebulaos-setup.hook.chroot",
             "config/hooks/live/0200-nebulaos-branding.hook.chroot",
             "config/hooks/live/0300-nebulaos-finish.hook.chroot",
-            "config/hooks/live/0300-nebulaos-brand-binary.hook.binary"):
+            "config/hooks/live/0300-nebulaos-brand-binary.hook.binary",
+            "config/hooks/live/0400-nebulaos-installer-pages.hook.chroot",
+            "config/includes.chroot/usr/local/lib/nebulaos/live-autologin.sh",
+            "config/includes.chroot/usr/local/bin/nebulaos-first-run"):
     p = ROOT / rel
     if p.is_file():
         shell = "bash" if rel.endswith(".sh") else "sh"
@@ -89,8 +103,7 @@ for rel in REQUIRED:
 
 # SVG artwork and XML files are well-formed
 import xml.etree.ElementTree as ET
-xml_files = sorted((ROOT / "assets").glob("*.svg")) + [
-    ROOT / "config/includes.chroot/usr/share/gnome-background-properties/nebulaos.xml"]
+xml_files = sorted((ROOT / "assets").glob("*.svg"))
 for xp in xml_files:
     if xp.is_file():
         try:

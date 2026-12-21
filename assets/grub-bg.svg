@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#05060f"/>
+      <stop offset="1" stop-color="#140a30"/>
+    </linearGradient>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a78bfa"/>
+      <stop offset="1" stop-color="#38bdf8"/>
+    </linearGradient>
+    <radialGradient id="core" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#1b1442"/>
+      <stop offset="1" stop-color="#0b0a1c"/>
+    </radialGradient>
+    <filter id="blur" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="140"/>
+    </filter>
+  </defs>
+  <rect width="1920" height="1080" fill="url(#bg)"/>
+  <g filter="url(#blur)">
+    <ellipse cx="1500" cy="260" rx="480" ry="260" fill="#7c3aed" opacity="0.45"/>
+    <ellipse cx="400" cy="880" rx="520" ry="240" fill="#2563eb" opacity="0.35"/>
+    <ellipse cx="960" cy="180" rx="320" ry="160" fill="#db2777" opacity="0.18"/>
+  </g>
+  <g transform="translate(868 90) scale(0.37)">
+    <circle cx="256" cy="256" r="228" fill="url(#core)"/>
+    <circle cx="256" cy="256" r="226" fill="none" stroke="url(#g)" stroke-width="14"/>
+    <path d="M256 92 C264 196 316 248 420 256 C316 264 264 316 256 420 C248 316 196 264 92 256 C196 248 248 196 256 92 Z" fill="url(#g)"/>
+    <path d="M352 130 L356 150 L376 154 L356 158 L352 178 L348 158 L328 154 L348 150 Z" fill="#e9e3ff"/>
+  </g>
+  <text x="960" y="340" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="52" font-weight="bold" letter-spacing="8" fill="#e9e3ff">NebulaOS</text>
+</svg>
