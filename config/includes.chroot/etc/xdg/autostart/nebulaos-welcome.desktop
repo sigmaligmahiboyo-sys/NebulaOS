@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Welcome to NebulaOS
-Exec=/usr/local/bin/nebulaos-welcome
-Icon=start-here
-X-GNOME-Autostart-enabled=true
-NoDisplay=true
