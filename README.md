@@ -29,6 +29,10 @@ A friendly Linux distro (Debian 13 + GNOME) you build from GitHub with no setup 
 
 - Apps: add package names to `config/package-lists/nebulaos.list.chroot`.
 - Look and dock: edit `config/includes.chroot/etc/dconf/db/local.d/00-nebulaos`.
+- Artwork: edit the SVG files in `assets/` (wallpaper, logo, boot animation ring, boot menu background).
+- Branding hook: `config/hooks/live/0200-nebulaos-branding.hook.chroot` (installer name, system name).
+- Hooks: `config/hooks/live/0300-*` remove leftover Debian wording and the welcome tour.
+- Extra desktops: the Welcome app (on the installed system) can add KDE Plasma, XFCE, Cinnamon, MATE or LXQt.
 - Welcome window: edit `config/includes.chroot/usr/local/bin/nebulaos-welcome`.
 - Name: change `NebulaOS` and `nebulaos` in `build.sh`.
 

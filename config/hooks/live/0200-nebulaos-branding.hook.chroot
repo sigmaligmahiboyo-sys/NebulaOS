@@ -11,6 +11,7 @@ VERSION="1.1"
 VERSION_CODENAME=trixie
 ID=nebulaos
 ID_LIKE=debian
+LOGO=nebulaos-logo
 HOME_URL="https://github.com/"
 SUPPORT_URL="https://github.com/"
 BUG_REPORT_URL="https://github.com/"

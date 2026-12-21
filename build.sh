@@ -33,6 +33,8 @@ rsvg-convert -w 360 -h 360 assets/ring.svg -o config/includes.chroot/usr/share/p
 rsvg-convert -w 256 -h 256 assets/logo.svg -o config/includes.chroot/usr/share/nebulaos/logo.png
 rsvg-convert -w 1920 -h 1080 assets/boot-bg.svg -o config/includes.chroot/usr/share/nebulaos/grub-bg.png
 cp assets/logo.svg config/includes.chroot/usr/share/nebulaos/logo.svg
+install -d config/includes.chroot/usr/share/icons/hicolor/scalable/apps
+cp assets/logo.svg config/includes.chroot/usr/share/icons/hicolor/scalable/apps/nebulaos-logo.svg
 
 echo "==> Configuring live-build"
 lb config noauto \

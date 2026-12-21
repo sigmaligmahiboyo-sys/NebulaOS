@@ -20,7 +20,6 @@ gnome-calculator
 loupe
 evince
 file-roller
-totem
 
 # --- App store (Debian packages + Flathub) ---
 gnome-software
@@ -74,3 +73,11 @@ power-profiles-daemon
 plymouth
 librsvg2-bin
 librsvg2-common
+
+# --- Virtual machines: screen resize, copy/paste, drag and drop ---
+open-vm-tools-desktop
+spice-vdagent
+qemu-guest-agent
+
+# --- Video acceleration for Intel, AMD and NVIDIA (open drivers) ---
+va-driver-all

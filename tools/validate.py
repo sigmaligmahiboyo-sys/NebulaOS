@@ -29,6 +29,8 @@ REQUIRED = [
     "config/hooks/live/0300-nebulaos-brand-binary.hook.binary",
     "config/includes.chroot/etc/default/grub.d/nebulaos.cfg",
     "config/includes.chroot/etc/skel/.config/gnome-initial-setup-done",
+    "config/includes.chroot/usr/share/nebulaos/logo.txt",
+    "config/includes.chroot/etc/xdg/fastfetch/config.jsonc",
     "assets/wallpaper.svg",
     "assets/logo.svg",
     "assets/ring.svg",
@@ -96,6 +98,16 @@ for xp in xml_files:
             check(True, "well-formed " + xp.name)
         except ET.ParseError as err:
             check(False, "well-formed " + xp.name + ": " + str(err))
+
+# fastfetch config is valid JSON
+import json
+fcfg = ROOT / "config/includes.chroot/etc/xdg/fastfetch/config.jsonc"
+if fcfg.is_file():
+    try:
+        json.loads(fcfg.read_text(encoding="utf-8"))
+        check(True, "fastfetch config is valid JSON")
+    except ValueError as err:
+        check(False, "fastfetch config is valid JSON: " + str(err))
 
 # Package list has real entries
 pl = ROOT / "config/package-lists/nebulaos.list.chroot"

@@ -76,7 +76,12 @@ if ! command -v pkexec >/dev/null 2>&1; then
   apt-get install -y pkexec || apt-get install -y policykit-1 || true
 fi
 
-# ---- 7. Report for the build log ----
+# ---- 7. fastfetch (system info tool) with the NebulaOS logo ----
+apt-get update || true
+apt-get install -y fastfetch || echo "fastfetch is not available in this release"
+gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true
+
+# ---- 8. Report for the build log ----
 echo "---- NebulaOS verify ----"
 grep -E '^(PRETTY_NAME|NAME|ID)=' /etc/os-release || true
 echo "plymouth theme: $(plymouth-set-default-theme 2>/dev/null || echo none)"
@@ -84,6 +89,7 @@ for i in /boot/initrd.img-*; do
   [ -f "$i" ] || continue
   echo "$i plymouth entries: $(lsinitramfs "$i" 2>/dev/null | grep -c plymouth || true)"
 done
+echo "fastfetch: $(command -v fastfetch || echo not installed)"
 echo "calamares branding: $(grep -h '^branding:' /etc/calamares/settings.conf 2>/dev/null || echo 'settings.conf not found')"
 echo "Calamares files still mentioning Debian:"
 grep -rIl 'Debian' /etc/calamares /usr/share/calamares/branding 2>/dev/null | head -n 20 || true

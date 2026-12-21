@@ -49,6 +49,10 @@ def run_text(cmd, timeout=15) -> str:
         return ""
 
 
+def gpu_is_nvidia() -> bool:
+    return "NVIDIA" in run_text(["lspci", "-nn"]).upper()
+
+
 def hardware_report() -> str:
     pci = run_text(["lspci", "-nn"]).splitlines()
     gpus = [l for l in pci if any(k in l for k in ("VGA", "3D controller", "Display"))]
@@ -106,6 +110,13 @@ class WelcomeWindow(Adw.ApplicationWindow):
                 "Install NebulaOS",
                 "Put NebulaOS on this computer",
                 self.on_install,
+            )
+        if not live and gpu_is_nvidia():
+            self.add_row(
+                listbox,
+                "Install NVIDIA driver",
+                "Better graphics on NVIDIA cards (needs internet)",
+                self.on_install_nvidia,
             )
         self.add_row(
             listbox,
@@ -192,6 +203,32 @@ class WelcomeWindow(Adw.ApplicationWindow):
         self.launch(["sudo", "-E", "calamares"])
         self.toast("Starting the installer...")
 
+    def on_install_nvidia(self):
+        if shutil.which("pkexec") is None:
+            self.toast("Could not find pkexec, so the driver cannot be added here")
+            return
+        dialog = Adw.AlertDialog(
+            heading="Install the NVIDIA driver?",
+            body="This downloads the NVIDIA driver and needs internet. "
+            "Restart afterwards to start using it.",
+        )
+        dialog.add_response("cancel", "Cancel")
+        dialog.add_response("install", "Install")
+        dialog.set_response_appearance("install", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("install")
+        dialog.set_close_response("cancel")
+
+        def on_response(_dialog, response):
+            if response == "install":
+                self.start_install(
+                    "NVIDIA driver",
+                    "nvidia-driver linux-headers-amd64",
+                    "Restart your computer to start using the NVIDIA driver.",
+                )
+
+        dialog.connect("response", on_response)
+        dialog.present(self)
+
     def on_add_desktop(self, name, package):
         if shutil.which("pkexec") is None:
             self.toast("Could not find pkexec, so desktops cannot be added here")
@@ -214,14 +251,14 @@ class WelcomeWindow(Adw.ApplicationWindow):
         dialog.connect("response", on_response)
         dialog.present(self)
 
-    def start_install(self, name, package):
+    def start_install(self, name, package, done_body=None):
         self.toast("Installing " + name + "... this can take a while")
         thread = threading.Thread(
-            target=self.install_worker, args=(name, package), daemon=True
+            target=self.install_worker, args=(name, package, done_body), daemon=True
         )
         thread.start()
 
-    def install_worker(self, name, package):
+    def install_worker(self, name, package, done_body):
         cmd = [
             "pkexec",
             "env",
@@ -235,12 +272,12 @@ class WelcomeWindow(Adw.ApplicationWindow):
             ok = result.returncode == 0
         except OSError:
             ok = False
-        GLib.idle_add(self.install_done, name, ok)
+        GLib.idle_add(self.install_done, name, ok, done_body)
 
-    def install_done(self, name, ok):
+    def install_done(self, name, ok, done_body=None):
         if ok:
             heading = name + " is ready"
-            body = (
+            body = done_body or (
                 "Log out, click your name on the login screen, then click the gear "
                 "icon and choose " + name + "."
             )
