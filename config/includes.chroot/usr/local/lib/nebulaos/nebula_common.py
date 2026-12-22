@@ -1,5 +1,6 @@
 """Shared settings, theme and small widgets for the Nebula desktop and its apps."""
 
+import copy
 import json
 import os
 import re
@@ -34,6 +35,11 @@ DEFAULTS = {
     "animations": True,
     "keyboard": "",
     "lock_minutes": 0,
+    "resolution": "",
+    "folders": {
+        "Tools": ["org.xfce.mousepad", "org.gnome.Evince", "org.gnome.Loupe", "galculator", "org.gnome.DiskUtility"],
+        "System": ["org.nebulaos.Files", "org.nebulaos.Terminal", "org.nebulaos.Settings", "org.nebulaos.Store", "nebulaos-welcome"],
+    },
 }
 
 ACCENTS = {
@@ -46,7 +52,7 @@ ACCENTS = {
 
 
 def load_settings():
-    data = dict(DEFAULTS)
+    data = copy.deepcopy(DEFAULTS)
     try:
         with open(SETTINGS_FILE, encoding="utf-8") as fh:
             saved = json.load(fh)
@@ -119,6 +125,11 @@ def apply_css(css, key="app"):
     if key == "app" and moving:
         css += ("@keyframes nebula-in { from { opacity: 0; } to { opacity: 1; } }\n"
                 "window.nebula-app > box, window.nebula-app > notebook { animation: nebula-in 160ms ease-out; }\n")
+    if key == "app":
+        css += MENU_CSS
+        if moving:
+            css += ("@keyframes nebula-menu { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: scale(1); } }\n"
+                    "popover.menu-nebula > contents { animation: nebula-menu 140ms cubic-bezier(0.2, 0.9, 0.3, 1.2); }\n")
     provider.load_from_data(themed(css).encode())
     Gtk.StyleContext.add_provider_for_display(display, provider, Gtk.STYLE_PROVIDER_PRIORITY_USER)
     _providers[key] = provider
@@ -192,6 +203,12 @@ def clear(box):
         box.remove(child)
 
 
+def clear_grid(grid):
+    """Empty a FlowBox."""
+    while (child := grid.get_child_at_index(0)) is not None:
+        grid.remove(child)
+
+
 def app_info(app_id):
     """The installed application with this id, or None."""
     for candidate in (app_id, app_id.lower()):
@@ -211,17 +228,66 @@ def launch_info(info):
         pass
 
 
+MENU_CSS = """
+popover.menu-nebula > contents, popover.menu > contents {
+  background: #17132e; color: #eceaff; padding: 6px; border-radius: 16px;
+  border: 1px solid alpha(@A1, 0.65); box-shadow: 0 8px 22px rgba(0,0,0,0.45);
+}
+popover.menu-nebula button { background: transparent; color: #eceaff; border: none; box-shadow: none; border-radius: 10px; padding: 7px 14px 7px 10px; min-height: 0; }
+popover.menu-nebula button:hover { background: linear-gradient(90deg, alpha(@A1, 0.85), alpha(@A2, 0.55)); color: #ffffff; }
+popover.menu-nebula button.danger { background: transparent; color: #fda4af; }
+popover.menu-nebula button.danger:hover { background: #e5486d; color: #ffffff; }
+popover.menu-nebula separator { background: alpha(@A1, 0.35); margin: 3px 8px; min-height: 1px; }
+popover.menu modelbutton { border-radius: 10px; padding: 6px 12px; }
+popover.menu modelbutton:hover { background: alpha(@A1, 0.55); }
+"""
+
+MENU_ICONS = (
+    ("open terminal", "utilities-terminal-symbolic"), ("open files", "system-file-manager-symbolic"),
+    ("open with", "application-x-executable-symbolic"), ("open", "document-open-symbolic"),
+    ("new folder", "folder-new-symbolic"), ("new text", "document-new-symbolic"),
+    ("copy", "edit-copy-symbolic"), ("cut", "edit-cut-symbolic"), ("paste", "edit-paste-symbolic"),
+    ("rename", "document-edit-symbolic"), ("move to trash", "user-trash-symbolic"),
+    ("empty trash", "user-trash-symbolic"), ("delete", "edit-delete-symbolic"),
+    ("remove", "list-remove-symbolic"), ("restore", "edit-undo-symbolic"),
+    ("properties", "dialog-information-symbolic"), ("compress", "package-x-generic-symbolic"),
+    ("extract", "package-x-generic-symbolic"), ("unpin", "view-pin-symbolic"), ("pin", "view-pin-symbolic"),
+    ("add to desktop", "user-desktop-symbolic"), ("add to folder", "folder-symbolic"),
+    ("move to", "folder-symbolic"), ("change wallpaper", "preferences-desktop-wallpaper-symbolic"),
+    ("settings", "preferences-system-symbolic"), ("taskbar settings", "preferences-system-symbolic"),
+    ("show hidden", "view-reveal-symbolic"), ("hide hidden", "view-conceal-symbolic"),
+    ("close", "window-close-symbolic"),
+)
+
+
+def menu_icon(text):
+    lower = text.lstrip("* ").lower()
+    return next((name for start, name in MENU_ICONS if lower.startswith(start)), "")
+
+
 def popup_menu(widget, items, x=None, y=None):
-    """A small right-click menu. items is a list of (text, callback)."""
+    """A right-click menu. items is a list of (text, callback)."""
     pop = Gtk.Popover()
+    pop.add_css_class("menu-nebula")
     pop.set_parent(widget)
     pop.set_has_arrow(False)
-    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+    box.set_size_request(190, -1)
     for text, func in items:
         def chosen(f=func):
             pop.popdown()
             f()
-        btn = button(label(text), chosen, css="flat")
+        danger = text.startswith(("Move to Trash", "Delete", "Empty Trash"))
+        if danger and box.get_first_child():
+            box.append(Gtk.Separator())
+        row = Gtk.Box(spacing=10)
+        image = icon(menu_icon(text), 16) if menu_icon(text) else Gtk.Box()
+        image.set_size_request(16, -1)
+        row.append(image)
+        row.append(label(text))
+        btn = button(row, chosen)
+        if danger:
+            btn.add_css_class("danger")
         box.append(btn)
     pop.set_child(box)
     if x is not None:

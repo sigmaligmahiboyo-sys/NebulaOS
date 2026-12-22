@@ -23,6 +23,7 @@ from gi.repository import Gtk4LayerShell as Layer  # noqa: E402
 
 sys.path.insert(0, "/usr/local/lib/nebulaos")
 import nebula_common as nc  # noqa: E402
+import nebula_windows  # noqa: E402
 
 APP_ID = "org.nebulaos.Shell"
 BAR_HEIGHT = 58
@@ -36,6 +37,7 @@ window.nebula { background: transparent; color: #eceaff; }
   border-radius: 20px;
 }
 .bar { padding: 5px 10px; }
+.bar.docked { border-radius: 0; border-width: 1px 0 0 0; }
 .popup { padding: 18px; }
 .nebula button {
   background: transparent; color: #eceaff; border: none; box-shadow: none;
@@ -59,6 +61,7 @@ window.nebula { background: transparent; color: #eceaff; }
 .desk button { padding: 8px; }
 .desk label { color: #ffffff; text-shadow: 0 1px 4px #000000; font-size: 12px; }
 popover contents { background: #17132e; color: #eceaff; border-radius: 14px; border: 1px solid rgba(124,58,237,0.6); }
+.folder-preview { background: rgba(255,255,255,0.10); border-radius: 14px; padding: 3px; }
 .title { font-size: 17px; font-weight: 800; }
 .dim { color: #9d99c4; font-size: 12px; }
 .clock { font-weight: 700; }
@@ -67,6 +70,20 @@ popover contents { background: #17132e; color: #eceaff; border-radius: 14px; bor
 .nebula progressbar trough, .nebula progressbar progress { min-height: 8px; border-radius: 8px; }
 .nebula progressbar progress { background: linear-gradient(90deg, #7c3aed, #22d3ee); }
 """
+
+ANIMATION_CSS = """
+@keyframes nebula-pop { from { opacity: 0; transform: scale(0.90) translateY(18px); } to { opacity: 1; transform: none; } }
+@keyframes nebula-tile { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: none; } }
+@keyframes nebula-task { 0% { opacity: 0; transform: scale(0.3); } 70% { transform: scale(1.15); } 100% { opacity: 1; transform: none; } }
+@keyframes nebula-bounce { 0% { transform: none; } 35% { transform: translateY(-9px); } 65% { transform: none; } 82% { transform: translateY(-3px); } 100% { transform: none; } }
+.popup.opening { animation: nebula-pop 220ms cubic-bezier(0.2, 0.9, 0.3, 1.15); }
+.tile { animation: nebula-tile 170ms ease-out; }
+.nebula button.task.fresh { animation: nebula-task 320ms ease-out; }
+.nebula button.bounce image { animation: nebula-bounce 600ms ease-out; }
+.nebula button.tile:hover image { transform: scale(1.12); }
+.nebula button image { transition: transform 120ms ease; }
+"""
+
 
 def run(cmd, timeout=4):
     """Run a command and return its output, or '' if it fails or is missing."""
@@ -221,7 +238,9 @@ class Popup:
 
     def show(self):
         self.win.present()
+        self.box.remove_css_class("opening")
         self.revealer.set_reveal_child(True)
+        self.box.add_css_class("opening")
         if not nc.load_settings()["animations"]:
             self.revealer.set_transition_duration(0)
         else:
@@ -280,6 +299,7 @@ class Shell(Gtk.Application):
         self.build_monitor()
         self.build_music()
         self.build_bar()
+        self.watch_windows()
         self.build_desktop()
         self.apply_wallpaper()
         self.watch_settings()
@@ -298,6 +318,8 @@ class Shell(Gtk.Application):
         css = css.replace("rgba(34, 211, 238, ", "alpha(@A2, ")
         if nc.LIGHT:
             css = css.replace("transition: background 180ms ease, padding 180ms ease;", "transition: background 100ms ease;")
+        if nc.load_settings()["animations"]:
+            css += ANIMATION_CSS
         nc.apply_css(css, "shell")
         nc.apply_css(nc.BASE_CSS, "app")
 
@@ -337,10 +359,16 @@ class Shell(Gtk.Application):
                 continue
             btn = button(nc.gicon_image(info.get_icon(), 28), lambda i=info: self.open_app(i),
                          info.get_display_name())
+            btn.connect("clicked", self.bounce)
             nc.on_right_click(btn, lambda x, y, w=btn, a=app_id: nc.popup_menu(
                 w, [("Unpin from taskbar", lambda: self.unpin(a)),
                     ("Taskbar settings", lambda: self.launch(["nebula-settings", "taskbar"]))]))
             self.pinned_box.append(btn)
+
+    def bounce(self, widget):
+        widget.remove_css_class("bounce")
+        GLib.idle_add(lambda: widget.add_css_class("bounce"))
+        GLib.timeout_add(700, lambda: widget.remove_css_class("bounce"))
 
     def pin(self, app_id):
         pinned = nc.load_settings()["pinned"]
@@ -469,6 +497,9 @@ class Shell(Gtk.Application):
         elif app_id:
             items.append(("Pin to taskbar", lambda: self.pin(app_id)))
         items.append(("Add to desktop", lambda: self.add_to_desktop(info)))
+        items.append(("Add to folder...", lambda: self.choose_folder(widget, app_id)))
+        if any(app_id in members for members in self.settings["folders"].values()):
+            items.append(("Remove from folder", lambda: self.move_to_folder(app_id, None)))
         nc.popup_menu(widget, items)
 
     def toggle(self, popup):
@@ -534,6 +565,8 @@ class Shell(Gtk.Application):
         right.append(self.clock)
         bar.set_end_widget(right)
 
+        self.bar_window, self.bar = win, bar
+        self.docked = False
         win.set_child(bar)
         win.present()
 
@@ -542,10 +575,17 @@ class Shell(Gtk.Application):
         self.menu = Popup(self, "menu", Gtk.Align.START, 620, keyboard=True)
         box = self.menu.box
         self.search = Gtk.SearchEntry(placeholder_text="Search apps")
-        self.search.connect("search-changed", lambda *_: self.grid.invalidate_filter())
+        self.search.connect("search-changed", lambda *_: self.search_changed())
         self.search.connect("activate", lambda *_: self.launch_first())
-        self.search.connect("stop-search", lambda *_: self.menu.hide())
+        self.search.connect("stop-search", lambda *_: self.show_folder(None) if self.folder else self.menu.hide())
         box.append(self.search)
+
+        self.folder = None
+        self.folder_bar = Gtk.Box(spacing=8, visible=False)
+        self.folder_bar.append(button(icon("go-previous-symbolic", 16), lambda: self.show_folder(None), "Back"))
+        self.folder_title = label("", "title")
+        self.folder_bar.append(self.folder_title)
+        box.append(self.folder_bar)
 
         self.grid = Gtk.FlowBox()
         self.grid.set_selection_mode(Gtk.SelectionMode.NONE)
@@ -582,32 +622,79 @@ class Shell(Gtk.Application):
         ):
             power.append(button(icon(icon_name, 20), lambda c=cmd: self.launch(c), text))
         box.append(power)
-        self.menu.on_show = self.fill_menu
+        self.menu.on_show = self.open_menu
+
+    def open_menu(self):
+        self.folder = None
+        self.search.set_text("")
+        self.fill_menu()
+        self.search.grab_focus()
+
+    def show_folder(self, name):
+        self.folder = name
+        self.search.set_text("")
+        self.fill_menu()
+
+    def search_changed(self):
+        """Typing searches every app, including the ones inside folders."""
+        searching = bool(self.search.get_text().strip())
+        if searching != getattr(self, "searching", False):
+            self.fill_menu()
+        self.grid.invalidate_filter()
+
+    def installed_apps(self):
+        apps = sorted((a for a in Gio.AppInfo.get_all() if a.should_show()),
+                      key=lambda a: a.get_display_name().lower())
+        return {(a.get_id() or a.get_display_name())[:-8]: a for a in apps}
 
     def fill_menu(self):
-        while (child := self.grid.get_first_child()) is not None:
-            self.grid.remove(child)
-        apps = sorted(
-            (a for a in Gio.AppInfo.get_all() if a.should_show()),
-            key=lambda a: a.get_display_name().lower(),
-        )
-        for info in apps:
-            tile = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-            image = Gtk.Image()
-            gicon = info.get_icon()
-            if gicon:
-                image.set_from_gicon(gicon)
-            else:
-                image.set_from_icon_name("application-x-executable")
-            image.set_pixel_size(44)
-            tile.append(image)
-            tile.append(label(info.get_display_name(), xalign=0.5, chars=12))
-            btn = button(tile, lambda i=info: self.open_app(i), info.get_display_name())
-            btn.app_info = info
-            nc.on_right_click(btn, lambda x, y, w=btn, i=info: self.tile_menu(w, i))
-            self.grid.append(btn)
-        self.search.set_text("")
-        self.search.grab_focus()
+        nc.clear_grid(self.grid)
+        apps = self.installed_apps()
+        folders = nc.load_settings()["folders"]
+        if self.folder not in folders:
+            self.folder = None
+        self.searching = bool(self.search.get_text().strip())
+        self.folder_bar.set_visible(bool(self.folder) and not self.searching)
+        self.folder_title.set_text(self.folder or "")
+        if self.searching:
+            shown = list(apps)
+        elif self.folder:
+            shown = [a for a in folders[self.folder] if a in apps]
+        else:
+            inside = {a for members in folders.values() for a in members}
+            for name, members in folders.items():
+                present = [apps[a] for a in members if a in apps]
+                if present:
+                    self.add_folder_tile(name, present)
+            shown = [a for a in apps if a not in inside]
+        for app_id in shown:
+            self.add_app_tile(apps[app_id])
+        self.grid.invalidate_filter()
+
+    def add_app_tile(self, info):
+        tile = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        tile.append(nc.gicon_image(info.get_icon(), 44))
+        tile.append(label(info.get_display_name(), xalign=0.5, chars=12))
+        btn = button(tile, lambda i=info: self.open_app(i), info.get_display_name(), "tile")
+        btn.app_info = info
+        nc.on_right_click(btn, lambda x, y, w=btn, i=info: self.tile_menu(w, i))
+        self.grid.append(btn)
+
+    def add_folder_tile(self, name, members):
+        preview = Gtk.Grid(column_spacing=3, row_spacing=3, halign=Gtk.Align.CENTER)
+        preview.add_css_class("folder-preview")
+        preview.set_size_request(48, 48)
+        for index, info in enumerate(members[:4]):
+            preview.attach(nc.gicon_image(info.get_icon(), 20), index % 2, index // 2, 1, 1)
+        tile = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        tile.append(preview)
+        tile.append(label(name, xalign=0.5, chars=12))
+        btn = button(tile, lambda n=name: self.show_folder(n), "Folder: " + name, "tile")
+        nc.on_right_click(btn, lambda x, y, w=btn, n=name: nc.popup_menu(w, [
+            ("Open", lambda: self.show_folder(n)),
+            ("Rename folder", lambda: self.rename_folder(n)),
+            ("Delete folder", lambda: self.delete_folder(n))]))
+        self.grid.append(btn)
 
     def matches(self, child):
         query = self.search.get_text().strip().lower()
@@ -620,10 +707,52 @@ class Shell(Gtk.Application):
     def launch_first(self):
         index = 0
         while (child := self.grid.get_child_at_index(index)) is not None:
-            if self.matches(child):
-                self.open_app(child.get_child().app_info)
+            info = getattr(child.get_child(), "app_info", None)
+            if info and self.matches(child):
+                self.open_app(info)
                 return
             index += 1
+
+    # ---- folder editing --------------------------------------------------
+    def save_folders(self, folders):
+        nc.set_setting("folders", folders)
+        self.settings = nc.load_settings()
+        self.fill_menu()
+
+    def move_to_folder(self, app_id, name):
+        folders = nc.load_settings()["folders"]
+        for members in folders.values():
+            if app_id in members:
+                members.remove(app_id)
+        if name:
+            folders.setdefault(name, []).append(app_id)
+        self.save_folders({k: v for k, v in folders.items() if v})
+
+    def choose_folder(self, widget, app_id):
+        items = [("Move to " + name, lambda n=name: self.move_to_folder(app_id, n))
+                 for name, members in nc.load_settings()["folders"].items() if app_id not in members]
+        items.append(("New folder...", lambda: self.new_folder_for(app_id)))
+        nc.popup_menu(widget, items)
+
+    def new_folder_for(self, app_id):
+        self.menu.hide()
+        nc.ask(self, "New app folder", "Name of the new folder",
+               lambda name: (self.move_to_folder(app_id, name), self.toggle(self.menu)), "My apps")
+
+    def rename_folder(self, old):
+        self.menu.hide()
+
+        def apply(new):
+            folders = nc.load_settings()["folders"]
+            if old in folders and new != old and new not in folders:
+                self.save_folders({(new if k == old else k): v for k, v in folders.items()})
+            self.toggle(self.menu)
+        nc.ask(self, "Rename folder", "New name for " + old, apply, old)
+
+    def delete_folder(self, name):
+        folders = nc.load_settings()["folders"]
+        folders.pop(name, None)
+        self.save_folders(folders)
 
     def open_app(self, info):
         self.menu.hide()
@@ -814,15 +943,40 @@ class Shell(Gtk.Application):
         focused = run(["wlrctl", "toplevel", "list", "state:focused"]).splitlines()
         GLib.idle_add(self.show_tasks, windows, focused[0] if focused else "")
 
+    def watch_windows(self):
+        """Ask the window manager to tell us when a window fills the screen."""
+        try:
+            self.windows = nebula_windows.Windows(self.dock)
+        except (OSError, KeyError):
+            return
+        GLib.io_add_watch(self.windows.fileno(), GLib.PRIORITY_DEFAULT,
+                          GLib.IOCondition.IN | GLib.IOCondition.HUP,
+                          lambda *_: self.windows.read())
+
+    def dock(self, flush):
+        """Pin the taskbar flat to the screen edge while a window fills the screen."""
+        if flush != self.docked:
+            self.docked = flush
+            for edge in (Layer.Edge.BOTTOM, Layer.Edge.LEFT, Layer.Edge.RIGHT):
+                Layer.set_margin(self.bar_window, edge, 0 if flush else GAP)
+            if flush:
+                self.bar.add_css_class("docked")
+            else:
+                self.bar.remove_css_class("docked")
+        return False
+
     def show_tasks(self, windows, focused):
         self.tasks_busy = False
         if (windows, focused) == self.tasks_state:
             return False
+        before = {app for app, _title in self.tasks_state[0]} if self.tasks_state else set()
         self.tasks_state = (windows, focused)
         while (child := self.task_box.get_first_child()) is not None:
             self.task_box.remove(child)
         for app_id, title in windows[:8]:
             btn = button(self.app_icon(app_id), lambda a=app_id, t=title: self.click_task(a, t), title, "task")
+            if app_id not in before:
+                btn.add_css_class("fresh")
             if focused == "%s: %s" % (app_id, title):
                 btn.add_css_class("focused")
             close = Gtk.GestureClick(button=2)

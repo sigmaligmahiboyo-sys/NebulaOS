@@ -225,17 +225,19 @@ class Settings(Gtk.ApplicationWindow):
                         screens[current].insert(0, screens[current].pop())
         if not screens:
             box.append(nc.label("Screen settings are available inside the Nebula DE session.", "dim"))
-        for name, modes in screens.items():
-            common = ["1920x1080", "1600x900", "1366x768", "1280x720", "1024x768"]
-            options = modes[:14] + [m for m in common if m not in modes]
-            if not options:
-                continue
+        modes = []
+        for found in screens.values():
+            modes += [m for m in found[:14] if m not in modes]
+        common = ["2560x1440", "1920x1080", "1600x900", "1440x900", "1366x768", "1280x800", "1280x720", "1024x768"]
+        options = ["Automatic (follow the window)"] + modes + [m for m in common if m not in modes]
+        chosen = nc.load_settings()["resolution"]
 
-            def apply(mode, output=name, known=modes):
-                flag = "--mode" if mode in known else "--custom-mode"
-                nc.spawn(["wlr-randr", "--output", output, flag, mode])
-            self.dropdown(box, "Resolution of " + name, options, options[0], apply)
-        box.append(nc.label("In a virtual machine, a lower resolution makes everything faster.", "dim"))
+        def apply(mode):
+            nc.set_setting("resolution", "" if mode.startswith("Automatic") else mode)
+            nc.spawn(["nebulaos-autores"])
+        self.dropdown(box, "Resolution", options, chosen if chosen in options else options[0], apply)
+        box.append(nc.label("Automatic resizes the screen when you resize the virtual machine window. "
+                            "A lower resolution makes everything faster.", "dim"))
 
     # ---- helpers for the device pages -----------------------------------
     def fetch(self, work, show):

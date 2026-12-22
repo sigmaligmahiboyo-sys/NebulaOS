@@ -55,6 +55,27 @@ fi
 chmod +x /usr/local/bin/nebula-files /usr/local/bin/nebula-terminal /usr/local/bin/nebula-store /usr/local/bin/nebula-settings
 chmod +x /usr/local/bin/nebula-shell /usr/local/bin/nebulaos-shell-loop /usr/local/bin/nebulaos-session
 chmod +x /usr/local/bin/nebulaos-gpu
+# Window buttons for Firefox and other GTK apps
+if command -v glib-compile-schemas >/dev/null 2>&1; then
+  glib-compile-schemas /usr/share/glib-2.0/schemas || true
+else
+  /usr/lib/x86_64-linux-gnu/glib-2.0/glib-compile-schemas /usr/share/glib-2.0/schemas || true
+fi
+
+# Matching right-click menus in GTK apps (written here because GitHub
+# uploads skip folders that start with a dot)
+for version in gtk-3.0 gtk-4.0; do
+  mkdir -p "/etc/skel/.config/$version"
+  cat > "/etc/skel/.config/$version/gtk.css" <<'EOF'
+menu, .context-menu, popover.background > contents, popover.menu > contents {
+  background-color: #17132e; color: #eceaff; border: 1px solid #5b34b8; border-radius: 14px; padding: 6px;
+}
+menu menuitem { border-radius: 9px; padding: 6px 12px; }
+menu menuitem:hover, popover.menu modelbutton:hover { background-color: #5b34b8; color: #ffffff; }
+EOF
+done
+
+chmod +x /usr/local/bin/nebulaos-autores /usr/local/bin/nebulaos-idle
 echo "labwc: $(command -v labwc || echo MISSING)"
 echo "wayfire: $(command -v wayfire || echo MISSING)"
 echo "layer shell: $(ls /usr/lib/*/girepository-1.0/Gtk4LayerShell-1.0.typelib 2>/dev/null || echo MISSING)"

@@ -9,6 +9,9 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 
 REQUIRED = [
+    "config/includes.chroot/usr/local/lib/nebulaos/nebula_windows.py",
+    "config/includes.chroot/usr/local/bin/nebulaos-autores",
+    "config/includes.chroot/usr/share/glib-2.0/schemas/99_nebulaos.gschema.override",
     "config/includes.chroot/etc/lightdm/lightdm.conf.d/50-nebulaos.conf",
     "config/includes.chroot/etc/lightdm/lightdm-gtk-greeter.conf.d/99-nebulaos.conf",
     "config/includes.chroot/usr/local/bin/nebulaos-idle",
@@ -39,6 +42,8 @@ REQUIRED = [
     "config/includes.chroot/usr/local/bin/nebula-store",
     "config/includes.chroot/usr/local/bin/nebula-settings",
     "config/includes.chroot/usr/local/bin/nebula-shell",
+               "config/includes.chroot/usr/local/lib/nebulaos/nebula_windows.py",
+               "config/includes.chroot/usr/local/bin/nebulaos-autores",
     "config/includes.chroot/usr/local/bin/nebulaos-shell-loop",
     "config/includes.chroot/etc/nebulaos/wayfire.ini",
     "config/includes.chroot/etc/nebulaos/mako.conf",
@@ -86,6 +91,8 @@ if wf.is_file():
 for py_rel in ("config/includes.chroot/usr/local/bin/nebulaos-welcome",
                "config/includes.chroot/usr/local/lib/nebulaos/configure-calamares.py",
                "config/includes.chroot/usr/local/bin/nebula-shell",
+               "config/includes.chroot/usr/local/lib/nebulaos/nebula_windows.py",
+               "config/includes.chroot/usr/local/bin/nebulaos-autores",
                "config/includes.chroot/usr/local/lib/nebulaos/nebula_common.py",
                "config/includes.chroot/usr/local/bin/nebula-files",
                "config/includes.chroot/usr/local/bin/nebula-terminal",

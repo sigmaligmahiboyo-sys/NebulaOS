@@ -119,3 +119,6 @@ pipewire
 pipewire-audio
 swayidle
 gnome-themes-extra
+# window buttons for every app
+gsettings-desktop-schemas
+libglib2.0-bin

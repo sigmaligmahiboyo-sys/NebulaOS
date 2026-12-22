@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""Keeps the screen resolution right.
+
+Automatic: follow the size a virtual machine window asks for (Boxes, VMware).
+Fixed: apply the resolution picked in Settings.
+It only reads two small files every two seconds, so it costs almost nothing.
+"""
+import fcntl
+import glob
+import json
+import os
+import subprocess
+import sys
+import time
+
+SETTINGS = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
+                        "nebula", "settings.json")
+
+
+def chosen():
+    try:
+        with open(SETTINGS, encoding="utf-8") as fh:
+            value = json.load(fh).get("resolution", "")
+        return value if isinstance(value, str) else ""
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def preferred_modes():
+    """{output name: first (preferred) mode} for every connected screen."""
+    found = {}
+    for path in glob.glob("/sys/class/drm/card*-*/modes"):
+        folder = os.path.dirname(path)
+        try:
+            with open(os.path.join(folder, "status"), encoding="ascii") as fh:
+                if fh.read().strip() != "connected":
+                    continue
+            with open(path, encoding="ascii") as fh:
+                first = fh.readline().strip()
+        except OSError:
+            continue
+        if first:
+            found[os.path.basename(folder).split("-", 1)[1]] = first
+    return found
+
+
+def screens():
+    """{output name: (list of modes, current mode)} as the window manager sees them."""
+    try:
+        out = subprocess.run(["wlr-randr"], capture_output=True, text=True, timeout=10, check=False).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    result, name = {}, None
+    for line in out.splitlines():
+        if line and not line[0].isspace():
+            name = line.split()[0]
+            result[name] = ([], "")
+        elif name and " px" in line:
+            mode = line.split()[0]
+            modes, current = result[name]
+            modes.append(mode)
+            if "current" in line:
+                result[name] = (modes, mode)
+    return result
+
+
+def apply(output, mode, info):
+    modes, current = info
+    if mode == current:
+        return
+    flag = "--mode" if mode in modes else "--custom-mode"
+    try:
+        subprocess.run(["wlr-randr", "--output", output, flag, mode], timeout=10, check=False,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def main():
+    lock_path = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "nebulaos-autores.lock")
+    lock = open(lock_path, "w", encoding="ascii")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return 0
+    last = None
+    while True:
+        want = chosen()
+        preferred = preferred_modes()
+        state = (want, tuple(sorted(preferred.items())))
+        if state != last:
+            now = screens()
+            if not now and last is None:
+                time.sleep(2)
+                continue
+            for output, info in now.items():
+                mode = want or preferred.get(output, "")
+                if mode and all(part.isdigit() for part in mode.split("x", 1)):
+                    apply(output, mode, info)
+            last = state
+        time.sleep(2)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

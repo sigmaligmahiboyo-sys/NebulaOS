@@ -1,4 +1,11 @@
 border.width: 1
+menu.items.bg.color: #17132e
+menu.items.text.color: #eceaff
+menu.items.active.bg.color: #5b34b8
+menu.items.active.text.color: #ffffff
+menu.items.padding.x: 14
+menu.items.padding.y: 8
+menu.separator.color: #3a3168
 padding.height: 7
 window.active.title.bg.color: #1f1847
 window.inactive.title.bg.color: #16132c
