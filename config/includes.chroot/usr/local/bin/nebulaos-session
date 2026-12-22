@@ -52,7 +52,12 @@ if [ "$mode" = effects ] && [ "$gpu" = hardware ]; then
   fi
 fi
 if [ "$mode" != effects ] || [ "$gpu" != hardware ]; then
-  dbus-run-session labwc -C /etc/nebulaos/labwc >"$log" 2>&1
+  # Your corner and button choices; the system settings if that fails
+  wmdir=/etc/nebulaos/labwc
+  if /usr/local/bin/nebulaos-wmconfig; then
+    wmdir="$config/labwc"
+  fi
+  dbus-run-session labwc -C "$wmdir" >"$log" 2>&1
   status=$?
 fi
 exit "$status"

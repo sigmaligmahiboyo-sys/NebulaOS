@@ -9,6 +9,13 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 
 REQUIRED = [
+    "config/includes.chroot/etc/calamares/branding/nebulaos/branding.desc",
+    "config/includes.chroot/etc/calamares/branding/nebulaos/stylesheet.qss",
+    "config/includes.chroot/etc/calamares/branding/nebulaos/show.qml",
+    "config/includes.chroot/etc/calamares/branding/nebulaos/welcome.svg",
+    "config/includes.chroot/etc/calamares/branding/nebulaos/logo.svg",
+    "config/includes.chroot/usr/local/lib/nebulaos/nebula_extras.py",
+    "config/includes.chroot/usr/local/bin/nebulaos-wmconfig",
     "config/includes.chroot/usr/local/lib/nebulaos/nebula_windows.py",
     "config/includes.chroot/usr/local/bin/nebulaos-autores",
     "config/includes.chroot/usr/share/glib-2.0/schemas/99_nebulaos.gschema.override",
@@ -91,6 +98,8 @@ if wf.is_file():
 for py_rel in ("config/includes.chroot/usr/local/bin/nebulaos-welcome",
                "config/includes.chroot/usr/local/lib/nebulaos/configure-calamares.py",
                "config/includes.chroot/usr/local/bin/nebula-shell",
+               "config/includes.chroot/usr/local/lib/nebulaos/nebula_extras.py",
+               "config/includes.chroot/usr/local/bin/nebulaos-wmconfig",
                "config/includes.chroot/usr/local/lib/nebulaos/nebula_windows.py",
                "config/includes.chroot/usr/local/bin/nebulaos-autores",
                "config/includes.chroot/usr/local/lib/nebulaos/nebula_common.py",
@@ -131,7 +140,8 @@ for rel in REQUIRED:
 
 # SVG artwork and XML files are well-formed
 import xml.etree.ElementTree as ET
-xml_files = sorted((ROOT / "assets").glob("*.svg")) + [ROOT / "config/includes.chroot/etc/nebulaos/labwc/rc.xml"]
+xml_files = sorted((ROOT / "assets").glob("*.svg")) + sorted(
+    (ROOT / "config/includes.chroot/etc/calamares").rglob("*.svg")) + [ROOT / "config/includes.chroot/etc/nebulaos/labwc/rc.xml"]
 for xp in xml_files:
     if xp.is_file():
         try:

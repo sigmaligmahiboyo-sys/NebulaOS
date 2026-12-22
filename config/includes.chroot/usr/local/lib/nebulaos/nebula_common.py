@@ -36,6 +36,15 @@ DEFAULTS = {
     "keyboard": "",
     "lock_minutes": 0,
     "resolution": "",
+    "bar_position": "Bottom",
+    "bar_size": "Normal",
+    "bar_glass": False,
+    "start_text": "\u2726 Nebula",
+    "buttons_left": False,
+    "corners": 14,
+    "accent_custom": "#7c3aed",
+    "pet": True,
+    "widgets": True,
     "folders": {
         "Tools": ["org.xfce.mousepad", "org.gnome.Evince", "org.gnome.Loupe", "galculator", "org.gnome.DiskUtility"],
         "System": ["org.nebulaos.Files", "org.nebulaos.Terminal", "org.nebulaos.Settings", "org.nebulaos.Store", "nebulaos-welcome"],
@@ -109,7 +118,11 @@ window.nebula-app progressbar progress { background: linear-gradient(90deg, @A1,
 
 
 def themed(css):
-    first, second = ACCENTS.get(load_settings()["accent"], ACCENTS["Violet"])
+    data = load_settings()
+    first, second = ACCENTS.get(data["accent"], ACCENTS["Violet"])
+    if data["accent"] == "Custom" and re.fullmatch(r"#[0-9a-fA-F]{6}", data["accent_custom"]):
+        first = data["accent_custom"]
+        second = "#%02x%02x%02x" % tuple(min(255, int(first[i:i + 2], 16) // 2 + 120) for i in (1, 3, 5))
     return css.replace("@A1", first).replace("@A2", second)
 
 
@@ -136,7 +149,8 @@ def apply_css(css, key="app"):
     settings = Gtk.Settings.get_default()
     settings.set_property("gtk-application-prefer-dark-theme", True)
     settings.set_property("gtk-enable-animations", moving)
-    settings.set_property("gtk-decoration-layout", ":minimize,maximize,close")
+    settings.set_property("gtk-decoration-layout",
+                          "close,maximize,minimize:" if load_settings()["buttons_left"] else ":minimize,maximize,close")
     if os.path.isdir("/usr/share/icons/Papirus-Dark"):
         settings.set_property("gtk-icon-theme-name", "Papirus-Dark")
 
@@ -181,6 +195,10 @@ def label(text="", css=None, xalign=0.0, chars=0):
     if chars:
         lab.set_max_width_chars(chars)
         lab.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+    elif len(text) > 50:
+        # long sentences wrap, so they never push a window wider than the screen
+        lab.set_wrap(True)
+        lab.set_max_width_chars(50)
     return lab
 
 

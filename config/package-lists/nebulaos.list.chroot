@@ -122,3 +122,6 @@ gnome-themes-extra
 # window buttons for every app
 gsettings-desktop-schemas
 libglib2.0-bin
+# installer artwork and slideshow
+qt6-svg-plugins
+qml6-module-qtquick

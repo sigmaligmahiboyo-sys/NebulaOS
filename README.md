@@ -25,6 +25,15 @@ A friendly Linux distro (Debian 13 + Nebula DE) you build from GitHub with no se
 - Real PC: write the ISO to a USB stick with Balena Etcher or Rufus, then boot from the stick.
 - In the live session, click **Install NebulaOS** in the Welcome window.
 
+## Only in NebulaOS
+
+- Vibes: one click changes the wallpaper, accent colour and terminal colours together.
+- Sky painter: "New sky" in quick settings makes a wallpaper nobody else has.
+- Nova: a small companion on the taskbar who reacts to your computer and gives tips.
+- Desktop clock and sticky note widgets, and a 25 minute focus timer.
+- Sums and settings shortcuts typed straight into the start menu.
+- Move or resize the taskbar, put window buttons on the left, choose corner roundness.
+
 ## Customize
 
 - Apps: add package names to `config/package-lists/nebulaos.list.chroot`.

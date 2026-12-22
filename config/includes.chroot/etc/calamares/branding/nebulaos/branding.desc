@@ -1,0 +1,36 @@
+---
+componentName:  nebulaos
+welcomeStyleCalamares:   false
+welcomeExpandingLogo:    false
+windowExpanding:         normal
+windowSize:              1040px,660px
+windowPlacement:         center
+sidebar:                 widget
+navigation:              widget
+
+strings:
+    productName:         NebulaOS
+    shortProductName:    NebulaOS
+    version:             "1.1"
+    shortVersion:        "1.1"
+    versionedName:       "NebulaOS 1.1"
+    shortVersionedName:  "NebulaOS 1.1"
+    bootloaderEntryName: NebulaOS
+    productUrl:          "https://github.com"
+    supportUrl:          "https://github.com"
+    knownIssuesUrl:      "https://github.com"
+    releaseNotesUrl:     "https://github.com"
+
+images:
+    productLogo:         "logo.svg"
+    productIcon:         "logo.svg"
+    productWelcome:      "welcome.svg"
+
+slideshow:               "show.qml"
+slideshowAPI:            2
+
+style:
+   SidebarBackground:        "#0e0b22"
+   SidebarText:              "#b9b4e0"
+   SidebarTextCurrent:       "#ffffff"
+   SidebarBackgroundCurrent: "#5b34b8"

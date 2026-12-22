@@ -10,7 +10,8 @@ import sys
 
 sys.path.insert(0, "/usr/local/lib/nebulaos")
 import nebula_common as nc  # noqa: E402
-from gi.repository import Gio, GLib, Gtk  # noqa: E402
+import nebula_extras as extras  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
 WAYFIRE_INI = os.path.join(nc.CONFIG_DIR, "wayfire.ini")
 WALLPAPER_DIRS = ("/usr/share/backgrounds", os.path.expanduser("~/Pictures"))
@@ -111,7 +112,26 @@ class Settings(Gtk.ApplicationWindow):
         def accent(name):
             nc.set_setting("accent", name)
             nc.apply_css(nc.BASE_CSS)
-        self.dropdown(box, "Accent colour", list(nc.ACCENTS), data["accent"], accent)
+        self.dropdown(box, "Accent colour", list(nc.ACCENTS) + ["Custom"], data["accent"], accent)
+        picker = Gtk.ColorDialogButton(dialog=Gtk.ColorDialog(with_alpha=False))
+        colour = Gdk.RGBA()
+        colour.parse(data["accent_custom"])
+        picker.set_rgba(colour)
+
+        def custom(widget, _param):
+            c = widget.get_rgba()
+            new = nc.load_settings()
+            new.update(accent="Custom", accent_custom="#%02x%02x%02x" % (round(c.red * 255), round(c.green * 255), round(c.blue * 255)))
+            nc.save_settings(new)
+            nc.apply_css(nc.BASE_CSS)
+        picker.connect("notify::rgba", custom)
+        self.row(box, "Your own accent colour", picker)
+
+        box.append(nc.label("Vibes: one click changes the whole look", "title"))
+        vibes = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=5, min_children_per_line=3)
+        for name in extras.VIBES:
+            vibes.append(nc.button(name, lambda n=name: self.vibe(n)))
+        box.append(vibes)
         box.append(nc.label("Wallpaper (add your own pictures to the Pictures folder)", "dim"))
         flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=4,
                            min_children_per_line=2, halign=Gtk.Align.START, homogeneous=True)
@@ -132,8 +152,22 @@ class Settings(Gtk.ApplicationWindow):
             flow.append(nc.button(picture, lambda p=path: nc.set_setting("wallpaper", p), os.path.basename(path)))
         box.append(flow)
 
+    def vibe(self, name):
+        def work():
+            extras.use_vibe(name)
+            GLib.idle_add(lambda: nc.apply_css(nc.BASE_CSS) and False)
+        nc.background(work)
+
     def page_taskbar(self, box):
         data = nc.load_settings()
+        self.dropdown(box, "Taskbar position", ["Bottom", "Top"], data["bar_position"], lambda v: nc.set_setting("bar_position", v))
+        self.dropdown(box, "Taskbar size", ["Compact", "Normal", "Large"], data["bar_size"], lambda v: nc.set_setting("bar_size", v))
+        self.switch(box, "See-through taskbar", data["bar_glass"], lambda v: nc.set_setting("bar_glass", v))
+        entry = Gtk.Entry(text=data["start_text"], max_length=20)
+        entry.connect("activate", lambda e: nc.set_setting("start_text", e.get_text()))
+        self.row(box, "Start button text (press Enter)", entry)
+        self.switch(box, "Nova, the taskbar pet", data["pet"], lambda v: nc.set_setting("pet", v))
+        self.switch(box, "Desktop widgets (clock and sticky note)", data["widgets"], lambda v: nc.set_setting("widgets", v))
         self.switch(box, "Animations", data["animations"], lambda v: nc.set_setting("animations", v))
         self.switch(box, "Desktop icons", data["desktop_icons"], lambda v: nc.set_setting("desktop_icons", v))
         self.switch(box, "24-hour clock", data["clock_24h"], lambda v: nc.set_setting("clock_24h", v))
@@ -182,6 +216,23 @@ class Settings(Gtk.ApplicationWindow):
         gpu = nc.run(["nebulaos-gpu"], timeout=12) or "software"
         styles = {"Rounded and light": "rounded", "Animated effects": "effects"}
         chosen = nc.load_settings()["wm"]
+        def window_look(key, value):
+            nc.set_setting(key, value)
+            nc.apply_css(nc.BASE_CSS)
+            layout = "close,maximize,minimize:" if nc.load_settings()["buttons_left"] else ":minimize,maximize,close"
+
+            def apply():
+                nc.run(["gsettings", "set", "org.gnome.desktop.wm.preferences", "button-layout", layout])
+                nc.run(["nebulaos-wmconfig"])
+                nc.run(["labwc", "--reconfigure"])
+            nc.background(apply)
+        self.switch(box, "Window buttons on the left", nc.load_settings()["buttons_left"],
+                    lambda v: window_look("buttons_left", v))
+        corners = {"Square": 0, "Slightly round": 8, "Round": 14, "Very round": 22}
+        now_corners = nc.load_settings()["corners"]
+        self.dropdown(box, "Title bar corners", list(corners),
+                      next((k for k, v in corners.items() if v == now_corners), "Round"),
+                      lambda k: window_look("corners", corners[k]))
         self.dropdown(box, "Window style (log out to apply)", list(styles),
                       next((k for k, v in styles.items() if v == chosen), "Rounded and light"),
                       lambda k: nc.set_setting("wm", styles[k]))

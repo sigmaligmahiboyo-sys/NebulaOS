@@ -42,7 +42,7 @@ desc="$(find /etc/calamares /usr/share/calamares -name branding.desc 2>/dev/null
 if [ -n "$desc" ]; then
   src="$(dirname "$desc")"
   dst=/etc/calamares/branding/nebulaos
-  if [ "$src" != "$dst" ]; then
+  if [ "$src" != "$dst" ] && [ ! -f "$dst/branding.desc" ]; then
     mkdir -p "$dst"
     cp -a "$src"/. "$dst"/
   fi

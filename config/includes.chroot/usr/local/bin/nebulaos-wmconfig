@@ -1,0 +1,25 @@
+#!/usr/bin/env python3
+"""Builds your own window manager settings (corners, button side) from the NebulaOS ones."""
+import os
+import re
+import shutil
+import sys
+
+sys.path.insert(0, "/usr/local/lib/nebulaos")
+import nebula_common as nc  # noqa: E402
+
+SOURCE = "/etc/nebulaos/labwc"
+TARGET = os.path.join(nc.CONFIG_DIR, "labwc")
+
+data = nc.load_settings()
+os.makedirs(TARGET, exist_ok=True)
+for name in ("autostart", "themerc-override"):
+    shutil.copyfile(os.path.join(SOURCE, name), os.path.join(TARGET, name))
+with open(os.path.join(SOURCE, "rc.xml"), encoding="utf-8") as fh:
+    rc = fh.read()
+corners = min(max(data["corners"], 0), 24)
+layout = "close,max,iconify:icon" if data["buttons_left"] else "icon:iconify,max,close"
+rc = re.sub(r"<cornerRadius>\d+</cornerRadius>", "<cornerRadius>%d</cornerRadius>" % corners, rc)
+rc = re.sub(r"<layout>[^<]*</layout>", "<layout>%s</layout>" % layout, rc)
+with open(os.path.join(TARGET, "rc.xml"), "w", encoding="utf-8") as fh:
+    fh.write(rc)

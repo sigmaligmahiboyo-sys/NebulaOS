@@ -76,6 +76,8 @@ EOF
 done
 
 chmod +x /usr/local/bin/nebulaos-autores /usr/local/bin/nebulaos-idle
+chmod +x /usr/local/bin/nebulaos-wmconfig
+[ -f /etc/calamares/branding/nebulaos/show.qml ] || echo "installer branding: MISSING"
 echo "labwc: $(command -v labwc || echo MISSING)"
 echo "wayfire: $(command -v wayfire || echo MISSING)"
 echo "layer shell: $(ls /usr/lib/*/girepository-1.0/Gtk4LayerShell-1.0.typelib 2>/dev/null || echo MISSING)"
