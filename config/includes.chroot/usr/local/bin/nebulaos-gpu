@@ -1,0 +1,17 @@
+#!/bin/sh
+# Prints "software" when there is no real 3D acceleration, otherwise "hardware".
+renderers=""
+if command -v eglinfo >/dev/null 2>&1; then
+  renderers=$(timeout 8 eglinfo -B 2>/dev/null | grep -i 'renderer')
+fi
+if [ -n "$renderers" ]; then
+  if printf '%s\n' "$renderers" | grep -qivE 'llvmpipe|softpipe|swrast|software'; then
+    echo hardware
+  else
+    echo software
+  fi
+elif command -v systemd-detect-virt >/dev/null 2>&1 && systemd-detect-virt -q; then
+  echo software
+else
+  echo hardware
+fi

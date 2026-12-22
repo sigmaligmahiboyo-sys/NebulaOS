@@ -27,6 +27,10 @@ REQUIRED = [
     "config/includes.chroot/usr/share/nebulaos/logo.txt",
     "config/includes.chroot/etc/xdg/fastfetch/config.jsonc",
     "config/includes.chroot/etc/xdg/kdeglobals",
+    "config/includes.chroot/etc/nebulaos/labwc/rc.xml",
+    "config/includes.chroot/etc/nebulaos/labwc/themerc-override",
+    "config/includes.chroot/etc/nebulaos/labwc/autostart",
+    "config/includes.chroot/usr/local/bin/nebulaos-gpu",
     "config/includes.chroot/usr/local/lib/nebulaos/nebula_common.py",
     "config/includes.chroot/usr/local/bin/nebula-files",
     "config/includes.chroot/usr/local/bin/nebula-terminal",
@@ -48,6 +52,8 @@ REQUIRED = [
     "config/includes.chroot/etc/xdg/ksplashrc",
     "config/includes.chroot/etc/xdg/autostart/nebulaos-first-run.desktop",
     "config/includes.chroot/usr/local/bin/nebulaos-first-run",
+            "config/includes.chroot/usr/local/bin/nebulaos-gpu",
+            "config/includes.chroot/etc/nebulaos/labwc/autostart",
     "config/includes.chroot/usr/share/sddm/themes/breeze/theme.conf.user",
     "config/includes.chroot/etc/sddm.conf.d/nebulaos.conf",
     "config/includes.chroot/etc/systemd/system/nebulaos-live-autologin.service",
@@ -127,7 +133,7 @@ for rel in REQUIRED:
 
 # SVG artwork and XML files are well-formed
 import xml.etree.ElementTree as ET
-xml_files = sorted((ROOT / "assets").glob("*.svg"))
+xml_files = sorted((ROOT / "assets").glob("*.svg")) + [ROOT / "config/includes.chroot/etc/nebulaos/labwc/rc.xml"]
 for xp in xml_files:
     if xp.is_file():
         try:

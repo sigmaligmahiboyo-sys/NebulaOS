@@ -27,6 +27,10 @@ DEFAULTS = {
     "desktop_icons": True,
     "clock_24h": True,
     "show_stats": True,
+    "wm": "rounded",
+    "term_theme": "Nebula",
+    "term_zoom": 1.0,
+    "sort": "Name",
 }
 
 ACCENTS = {
@@ -67,6 +71,8 @@ def set_setting(key, value):
 
 BASE_CSS = """
 window.nebula-app { background: #141129; color: #eceaff; }
+window.nebula-app.csd { border-radius: 16px; }
+window.nebula-app.maximized { border-radius: 0; }
 window.nebula-app headerbar { background: #0e0c1e; color: #eceaff; border-bottom: 1px solid alpha(@A1, 0.55); box-shadow: none; }
 window.nebula-app .sidebar { background: #100d23; padding: 8px; }
 window.nebula-app button { border-radius: 11px; background: rgba(255,255,255,0.07); color: #eceaff; border: none; box-shadow: none; transition: background 160ms ease; }
@@ -104,6 +110,7 @@ def apply_css(css, key="app"):
     _providers[key] = provider
     settings = Gtk.Settings.get_default()
     settings.set_property("gtk-application-prefer-dark-theme", True)
+    settings.set_property("gtk-decoration-layout", ":minimize,maximize,close")
     if os.path.isdir("/usr/share/icons/Papirus-Dark"):
         settings.set_property("gtk-icon-theme-name", "Papirus-Dark")
 
@@ -304,6 +311,27 @@ def open_path(path):
             launch_info(info)
     else:
         spawn(["xdg-open", path])
+
+
+LIGHT = os.environ.get("NEBULA_LIGHT") == "1"
+
+
+def human_size(size):
+    for unit in ("bytes", "KB", "MB", "GB"):
+        if size < 1024 or unit == "GB":
+            return ("%d %s" if unit == "bytes" else "%.1f %s") % (size, unit)
+        size /= 1024
+
+
+def dialog(parent, title, child):
+    """A small themed window on top of parent."""
+    win = Gtk.Window(modal=True, title=title, transient_for=parent, resizable=False)
+    win.add_css_class("nebula-app")
+    for side in ("top", "bottom", "start", "end"):
+        getattr(child, "set_margin_" + side)(18)
+    win.set_child(child)
+    win.present()
+    return win
 
 
 PACKAGE_RE = re.compile(r"^[a-z0-9][a-z0-9+.-]+$")

@@ -4,13 +4,19 @@
 import os
 import shutil
 import sys
+import tarfile
+import time
+import zipfile
 
 sys.path.insert(0, "/usr/local/lib/nebulaos")
 import nebula_common as nc  # noqa: E402
-from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
 
 HOME = os.path.expanduser("~")
 TRASH = os.path.join(GLib.get_user_data_dir(), "Trash", "files")
+IMAGES = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp")
+ARCHIVES = (".zip", ".tar", ".tar.gz", ".tgz", ".tar.xz", ".tar.bz2")
+SORTS = ("Name", "Newest first", "Largest first")
 
 
 def special(directory):
@@ -28,6 +34,9 @@ class Files(Gtk.ApplicationWindow):
         self.folder = folder if os.path.isdir(folder) else HOME
         self.back_stack, self.forward_stack = [], []
         self.hidden = False
+        self.sort = nc.load_settings()["sort"]
+        self.thumb_queue = []
+        self.thumb_source = 0
 
         header = Gtk.HeaderBar()
         for name, tip, func in (("go-previous-symbolic", "Back", self.back),
@@ -41,6 +50,8 @@ class Files(Gtk.ApplicationWindow):
         self.search.connect("search-changed", lambda *_: self.grid.invalidate_filter())
         header.pack_end(self.search)
         header.pack_end(nc.button(nc.icon("folder-new-symbolic", 16), self.new_folder, "New folder"))
+        self.sort_button = nc.button(nc.icon("view-sort-descending-symbolic", 16), self.sort_menu, "Sort")
+        header.pack_end(self.sort_button)
         self.set_titlebar(header)
 
         side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
@@ -147,12 +158,16 @@ class Files(Gtk.ApplicationWindow):
             self.status.set_text("Cannot open this folder: %s" % err.strerror)
             return False
         names = [n for n in names if self.hidden or not n.startswith(".")]
-        names.sort(key=lambda n: (not os.path.isdir(os.path.join(self.folder, n)), n.lower()))
+        names.sort(key=self.sort_key)
+        self.thumb_queue = []
         for name in names[:2000]:
             path = os.path.join(self.folder, name)
             tile = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
             tile.set_size_request(104, -1)
-            tile.append(nc.gicon_image(nc.file_gicon(path), 52, "text-x-generic"))
+            image = nc.gicon_image(nc.file_gicon(path), 52, "text-x-generic")
+            if name.lower().endswith(IMAGES) and os.path.isfile(path):
+                self.thumb_queue.append((image, path))
+            tile.append(image)
             tile.append(nc.label(name, xalign=0.5, chars=13))
             tile.set_tooltip_text(name)
             child = Gtk.FlowBoxChild(child=tile)
@@ -160,7 +175,147 @@ class Files(Gtk.ApplicationWindow):
             nc.on_right_click(child, lambda x, y, c=child: self.item_menu(c, x, y))
             self.grid.append(child)
         self.status.set_text("%d items" % len(names))
+        if self.thumb_queue and not self.thumb_source:
+            self.thumb_source = GLib.idle_add(self.next_thumbnail, priority=GLib.PRIORITY_LOW)
         return False
+
+    def sort_key(self, name):
+        path = os.path.join(self.folder, name)
+        try:
+            info = os.stat(path)
+        except OSError:
+            info = None
+        number = 0
+        if info and self.sort == "Newest first":
+            number = -info.st_mtime
+        elif info and self.sort == "Largest first":
+            number = -info.st_size
+        return (not os.path.isdir(path), number, name.lower())
+
+    def sort_menu(self):
+        def choose(value):
+            self.sort = value
+            nc.set_setting("sort", value)
+            self.fill()
+        nc.popup_menu(self.sort_button, [(("* " if s == self.sort else "") + s, lambda v=s: choose(v))
+                                         for s in SORTS])
+
+    def next_thumbnail(self):
+        """Load one picture preview at a time so the window stays responsive."""
+        if not self.thumb_queue:
+            self.thumb_source = 0
+            return False
+        image, path = self.thumb_queue.pop(0)
+        try:
+            if os.path.getsize(path) < 30_000_000:
+                pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 96, 96, True)
+                image.set_from_paintable(Gdk.Texture.new_for_pixbuf(pixbuf))
+                image.set_pixel_size(64)
+        except (GLib.Error, OSError):
+            pass
+        return True
+
+    def open_with(self, path):
+        content_type, _ = Gio.content_type_guess(path, None)
+        apps = Gio.AppInfo.get_recommended_for_type(content_type) or [
+            a for a in Gio.AppInfo.get_all() if a.should_show()]
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        win = None
+
+        def use(info):
+            try:
+                info.launch([Gio.File.new_for_path(path)], None)
+            except GLib.Error as err:
+                self.status.set_text(err.message)
+            win.destroy()
+        for info in apps[:12]:
+            row = Gtk.Box(spacing=8)
+            row.append(nc.gicon_image(info.get_icon(), 24))
+            row.append(nc.label(info.get_display_name()))
+            box.append(nc.button(row, lambda i=info: use(i), css="flat"))
+        box.append(nc.button("Cancel", lambda: win.destroy()))
+        win = nc.dialog(self, "Open with", box)
+
+    def properties(self, path):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.append(nc.label(os.path.basename(path), "title", chars=40))
+        content_type, _ = Gio.content_type_guess(path, None)
+        kind = "Folder" if os.path.isdir(path) else Gio.content_type_get_description(content_type)
+        box.append(nc.label("Type: " + kind))
+        box.append(nc.label("Location: " + os.path.dirname(path), chars=48))
+        try:
+            changed = time.strftime("%d %b %Y %H:%M", time.localtime(os.lstat(path).st_mtime))
+            box.append(nc.label("Changed: " + changed))
+        except OSError:
+            pass
+        size_label = nc.label("Size: counting...")
+        box.append(size_label)
+
+        def count():
+            total = 0
+            try:
+                if os.path.isdir(path):
+                    for top, _dirs, files in os.walk(path):
+                        total += sum(os.lstat(os.path.join(top, f)).st_size for f in files)
+                else:
+                    total = os.lstat(path).st_size
+                GLib.idle_add(size_label.set_text, "Size: " + nc.human_size(total))
+            except OSError:
+                GLib.idle_add(size_label.set_text, "Size: unknown")
+        nc.background(count)
+        nc.dialog(self, "Properties", box)
+
+    def compress(self, paths):
+        folder = self.folder
+        base = os.path.basename(paths[0]) if len(paths) == 1 else "Archive"
+        self.status.set_text("Compressing...")
+
+        def work():
+            target = nc.free_path(folder, base + ".zip")
+            errors = []
+            try:
+                with zipfile.ZipFile(target, "x", zipfile.ZIP_DEFLATED) as archive:
+                    for source in paths:
+                        parent = os.path.dirname(source)
+                        if os.path.isdir(source):
+                            for top, _dirs, files in os.walk(source):
+                                archive.write(top, os.path.relpath(top, parent))
+                                for name in files:
+                                    full = os.path.join(top, name)
+                                    if full != target:
+                                        archive.write(full, os.path.relpath(full, parent))
+                        else:
+                            archive.write(source, os.path.basename(source))
+            except (OSError, ValueError) as err:
+                errors.append(str(err))
+            GLib.idle_add(self.report, errors)
+        nc.background(work)
+
+    def extract(self, path):
+        folder = self.folder
+        name = os.path.basename(path)
+        for ending in sorted(ARCHIVES, key=len, reverse=True):
+            if name.lower().endswith(ending):
+                name = name[:-len(ending)]
+                break
+        self.status.set_text("Extracting...")
+
+        def work():
+            errors = []
+            try:
+                # Always into a new folder, so nothing existing is overwritten
+                target = nc.free_path(folder, name or "Extracted")
+                os.mkdir(target)
+                if path.lower().endswith(".zip"):
+                    with zipfile.ZipFile(path) as archive:
+                        archive.extractall(target)
+                else:
+                    with tarfile.open(path) as archive:
+                        archive.extractall(target, filter="data")
+            except (OSError, ValueError, RuntimeError, tarfile.TarError, zipfile.BadZipFile) as err:
+                errors.append(str(err))
+            GLib.idle_add(self.report, errors)
+        nc.background(work)
 
     def matches(self, child):
         query = self.search.get_text().lower()
@@ -190,6 +345,12 @@ class Files(Gtk.ApplicationWindow):
                       ("Rename", lambda: self.rename(child.path)),
                       ("Add to desktop", lambda: self.to_desktop(paths)),
                       ("Move to Trash", self.move_to_trash)]
+            items.insert(-1, ("Compress to zip", lambda: self.compress(paths)))
+            if child.path.lower().endswith(ARCHIVES) and os.path.isfile(child.path):
+                items.insert(1, ("Extract here", lambda: self.extract(child.path)))
+            if os.path.isfile(child.path):
+                items.insert(1, ("Open with...", lambda: self.open_with(child.path)))
+            items.insert(-1, ("Properties", lambda: self.properties(child.path)))
             if os.path.isdir(child.path):
                 items.insert(1, ("Open in Terminal", lambda: nc.spawn(["nebula-terminal", child.path])))
         nc.popup_menu(child, items, x, y)

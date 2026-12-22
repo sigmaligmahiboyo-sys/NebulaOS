@@ -39,6 +39,9 @@ def installed(packages):
     return {line.split()[0] for line in out.splitlines() if line.endswith(" installed")}
 
 
+REMOVABLE = {row[0] for rows in CATALOG.values() for row in rows}
+
+
 class Store(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="App Store")
@@ -59,7 +62,8 @@ class Store(Gtk.ApplicationWindow):
         side.set_size_request(170, -1)
         for name in CATALOG:
             side.append(nc.button(nc.label(name), lambda n=name: self.show_page(n), css="flat"))
-        side.append(nc.button(nc.label("Check for updates"), self.update_all, css="flat"))
+        side.append(nc.button(nc.label("Installed"), self.show_installed, css="flat"))
+        side.append(nc.button(nc.label("Updates"), self.show_updates, css="flat"))
 
         self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         for edge in ("top", "bottom", "start", "end"):
@@ -81,6 +85,63 @@ class Store(Gtk.ApplicationWindow):
     def show_page(self, name):
         self.page = name
         self.render(name, CATALOG[name])
+
+    def show_installed(self):
+        rows = [row for group in CATALOG.values() for row in group]
+        have = installed([row[0] for row in rows])
+        self.page = None
+        self.results = [row for row in rows if row[0] in have]
+        self.render("Installed from the store", self.results)
+        self.status.set_text("%d apps" % len(self.results))
+
+    def show_updates(self):
+        self.page = None
+        self.results = []
+        self.status.set_text("Looking for updates...")
+
+        def work():
+            out = nc.run(["apt", "list", "--upgradable"], timeout=60)
+            names = [line.split("/")[0] for line in out.splitlines() if "/" in line]
+            GLib.idle_add(show, names)
+
+        def show(names):
+            nc.clear(self.list)
+            self.list.append(nc.label("Updates", "title"))
+            self.list.append(nc.label("%d updates are waiting" % len(names) if names else
+                                      "No updates in the current lists", "dim"))
+            self.list.append(nc.button("Refresh and update everything", self.update_all, css="accent"))
+            for name in names[:100]:
+                self.list.append(nc.label(name))
+            self.status.set_text("Ready")
+        nc.background(work)
+
+    def details(self, package, name):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.append(nc.label(name, "title"))
+        text = nc.label("Loading...", chars=60)
+        text.set_wrap(True)
+        text.set_ellipsize(0)
+        scroll = Gtk.ScrolledWindow(child=text)
+        scroll.set_size_request(460, 260)
+        box.append(scroll)
+
+        def work():
+            fields, keep = {}, None
+            for line in nc.run(["apt-cache", "show", "--no-all-versions", package], timeout=30).splitlines():
+                if line.startswith(" ") and keep:
+                    fields[keep] += "\n" + line.strip().strip(".")
+                elif ":" in line:
+                    key, value = line.split(":", 1)
+                    keep = "Description" if key.startswith("Description") and "md5" not in key else None
+                    fields[keep or key] = value.strip()
+            size = fields.get("Installed-Size", "")
+            info = "Version: %s\nSize on disk: %s\n\n%s" % (
+                fields.get("Version", "unknown"),
+                nc.human_size(int(size) * 1024) if size.isdigit() else "unknown",
+                fields.get("Description", "No description. Check for updates first."))
+            GLib.idle_add(text.set_text, info)
+        nc.background(work)
+        nc.dialog(self, name, box)
 
     def do_search(self):
         words = self.search.get_text().lower().split()
@@ -119,8 +180,16 @@ class Store(Gtk.ApplicationWindow):
             text.append(nc.label(name, chars=40))
             text.append(nc.label(summary, "dim", chars=70))
             card.append(text)
-            if package in have:
+            info_button = nc.button(nc.icon("dialog-information-symbolic", 16),
+                                    lambda p=package, n=name: self.details(p, n), "Details", "flat")
+            info_button.set_valign(Gtk.Align.CENTER)
+            card.append(info_button)
+            if package in have and package in REMOVABLE:
                 action = nc.button("Remove", lambda p=package, n=name: self.confirm_remove(p, n))
+            elif package in have:
+                # Never offer to remove system parts found by searching
+                action = nc.button("Installed", lambda: None)
+                action.set_sensitive(False)
             else:
                 action = nc.button("Install", lambda p=package: self.change(["install", "-y", p]), css="accent")
             action.set_valign(Gtk.Align.CENTER)

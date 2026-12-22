@@ -188,7 +188,7 @@ class Popup:
 
         self.revealer = Gtk.Revealer(child=self.box)
         self.revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_UP)
-        self.revealer.set_transition_duration(220)
+        self.revealer.set_transition_duration(0 if nc.LIGHT else 220)
         self.revealer.set_halign(align)
         self.revealer.set_valign(Gtk.Align.END)
         self.revealer.set_margin_bottom(GAP)
@@ -280,15 +280,17 @@ class Shell(Gtk.Application):
         self.tick()
         self.poll_tasks()
         self.poll_status()
-        GLib.timeout_add_seconds(1, self.tick)
-        GLib.timeout_add(1200, self.poll_tasks)
-        GLib.timeout_add_seconds(3, self.poll_status)
+        GLib.timeout_add_seconds(2, self.tick)
+        GLib.timeout_add(2000 if nc.LIGHT else 1200, self.poll_tasks)
+        GLib.timeout_add_seconds(6, self.poll_status)
 
     # ---- settings, wallpaper and desktop icons ---------------------------
     def apply_theme(self):
         css = CSS.replace("#7c3aed", "@A1").replace("#22d3ee", "@A2")
         css = css.replace("rgba(124, 58, 237, ", "alpha(@A1, ").replace("rgba(124,58,237,", "alpha(@A1,")
         css = css.replace("rgba(34, 211, 238, ", "alpha(@A2, ")
+        if nc.LIGHT:
+            css = css.replace("transition: background 180ms ease, padding 180ms ease;", "")
         nc.apply_css(css, "shell")
         nc.apply_css(nc.BASE_CSS, "app")
 
@@ -570,7 +572,7 @@ class Shell(Gtk.Application):
         power.append(user)
         for text, icon_name, cmd in (
             ("Lock", "system-lock-screen-symbolic", ["swaylock", "-f", "-c", "110e24"]),
-            ("Log out", "system-log-out-symbolic", ["pkill", "-x", "wayfire"]),
+            ("Log out", "system-log-out-symbolic", ["sh", "-c", "pkill -x wayfire; pkill -x labwc"]),
             ("Sleep", "weather-clear-night-symbolic", ["systemctl", "suspend"]),
             ("Restart", "system-reboot-symbolic", ["systemctl", "reboot"]),
             ("Shut down", "system-shutdown-symbolic", ["systemctl", "poweroff"]),
@@ -845,7 +847,9 @@ class Shell(Gtk.Application):
                 image = Gtk.Image.new_from_gicon(info.get_icon())
                 image.set_pixel_size(26)
                 return image
-        return icon(app_id.lower() or "application-x-executable")
+        theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
+        name = app_id.lower()
+        return icon(name if name and theme.has_icon(name) else "application-x-executable")
 
     def click_task(self, app_id, title):
         match = ["app_id:" + app_id, "title:" + title]
@@ -903,7 +907,8 @@ class Shell(Gtk.Application):
             text.set_text("%s  %d%%" % (name, value * 100))
             meter.set_fraction(value)
         self.speed_label.set_text("Download  %.0f KB/s" % (speed / 1024))
-        self.graph.queue_draw()
+        if self.monitor.visible():
+            self.graph.queue_draw()
         self.clock.set_text(time.strftime("%H:%M\n%d %b" if self.settings["clock_24h"] else "%I:%M %p\n%d %b"))
         self.stat_label.get_parent().set_visible(self.settings["show_stats"])
         self.clock.set_justify(Gtk.Justification.CENTER)

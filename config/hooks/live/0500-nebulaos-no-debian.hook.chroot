@@ -54,6 +54,8 @@ fi
 
 chmod +x /usr/local/bin/nebula-files /usr/local/bin/nebula-terminal /usr/local/bin/nebula-store /usr/local/bin/nebula-settings
 chmod +x /usr/local/bin/nebula-shell /usr/local/bin/nebulaos-shell-loop /usr/local/bin/nebulaos-session
+chmod +x /usr/local/bin/nebulaos-gpu
+echo "labwc: $(command -v labwc || echo MISSING)"
 echo "wayfire: $(command -v wayfire || echo MISSING)"
 echo "layer shell: $(ls /usr/lib/*/girepository-1.0/Gtk4LayerShell-1.0.typelib 2>/dev/null || echo MISSING)"
 echo "wlrctl: $(command -v wlrctl || echo MISSING)"

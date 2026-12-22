@@ -126,3 +126,7 @@ wlsunset
 slurp
 libnotify-bin
 xdg-utils
+# light window manager and display tools
+labwc
+mesa-utils
+wlr-randr

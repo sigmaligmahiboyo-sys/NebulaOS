@@ -62,6 +62,7 @@ class Settings(Gtk.ApplicationWindow):
         for name, title, builder in (("look", "Appearance", self.page_look),
                                      ("taskbar", "Taskbar and desktop", self.page_taskbar),
                                      ("windows", "Windows and effects", self.page_windows),
+                                     ("display", "Display", self.page_display),
                                      ("system", "Devices and system", self.page_system),
                                      ("about", "About", self.page_about)):
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
@@ -172,6 +173,16 @@ class Settings(Gtk.ApplicationWindow):
     def page_windows(self, box):
         ini = read_wm()
         current = ini.get("animate", "open_animation", fallback="zoom")
+        gpu = nc.run(["nebulaos-gpu"], timeout=12) or "software"
+        styles = {"Rounded and light": "rounded", "Animated effects": "effects"}
+        chosen = nc.load_settings()["wm"]
+        self.dropdown(box, "Window style (log out to apply)", list(styles),
+                      next((k for k, v in styles.items() if v == chosen), "Rounded and light"),
+                      lambda k: nc.set_setting("wm", styles[k]))
+        note = ("3D acceleration found. Animated effects will work." if gpu == "hardware" else
+                "No 3D acceleration here, so the light style is always used.")
+        box.append(nc.label(note, "dim"))
+        box.append(nc.label("The settings below apply to Animated effects", "title"))
 
         def animation(name):
             ini_now = read_wm()
@@ -192,6 +203,33 @@ class Settings(Gtk.ApplicationWindow):
         box.append(nc.label("Shortcuts: Windows key = start menu, Windows+W = all windows, "
                             "Windows+E = workspaces, Alt+Tab = switch, Windows+arrows = snap, "
                             "Windows+Q = close", "dim"))
+
+    def page_display(self, box):
+        screens, current = {}, None
+        for line in nc.run(["wlr-randr"]).splitlines():
+            if line and not line[0].isspace():
+                current = line.split()[0]
+                screens[current] = []
+            elif current and " px" in line:
+                parts = line.split()
+                mode = parts[0]
+                if "x" in mode and mode not in screens[current]:
+                    screens[current].append(mode)
+                    if "current" in line:
+                        screens[current].insert(0, screens[current].pop())
+        if not screens:
+            box.append(nc.label("Screen settings are available inside the Nebula DE session.", "dim"))
+        for name, modes in screens.items():
+            common = ["1920x1080", "1600x900", "1366x768", "1280x720", "1024x768"]
+            options = modes[:14] + [m for m in common if m not in modes]
+            if not options:
+                continue
+
+            def apply(mode, output=name, known=modes):
+                flag = "--mode" if mode in known else "--custom-mode"
+                nc.spawn(["wlr-randr", "--output", output, flag, mode])
+            self.dropdown(box, "Resolution of " + name, options, options[0], apply)
+        box.append(nc.label("In a virtual machine, a lower resolution makes everything faster.", "dim"))
 
     def page_system(self, box):
         for title, cmd in (("Wi-Fi and network", ["systemsettings", "kcm_networkmanagement"]),
