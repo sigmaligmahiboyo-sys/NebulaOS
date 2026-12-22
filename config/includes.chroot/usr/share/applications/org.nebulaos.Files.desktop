@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Nebula Files
+Exec=nebula-files %f
+Icon=system-file-manager
+Categories=System;FileManager;
+StartupNotify=true
+MimeType=inode/directory;

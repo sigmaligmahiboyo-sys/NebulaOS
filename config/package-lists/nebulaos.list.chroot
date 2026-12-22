@@ -119,3 +119,10 @@ rfkill
 dbus-user-session
 polkit-kde-agent-1
 qt6-wayland
+# Nebula apps
+gir1.2-vte-3.91
+libvte-2.91-gtk4-0
+wlsunset
+slurp
+libnotify-bin
+xdg-utils

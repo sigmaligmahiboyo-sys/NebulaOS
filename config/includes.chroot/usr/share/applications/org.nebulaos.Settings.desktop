@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Nebula Settings
+Exec=nebula-settings
+Icon=preferences-system
+Categories=Settings;
+StartupNotify=true

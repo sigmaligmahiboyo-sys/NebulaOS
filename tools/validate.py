@@ -27,6 +27,11 @@ REQUIRED = [
     "config/includes.chroot/usr/share/nebulaos/logo.txt",
     "config/includes.chroot/etc/xdg/fastfetch/config.jsonc",
     "config/includes.chroot/etc/xdg/kdeglobals",
+    "config/includes.chroot/usr/local/lib/nebulaos/nebula_common.py",
+    "config/includes.chroot/usr/local/bin/nebula-files",
+    "config/includes.chroot/usr/local/bin/nebula-terminal",
+    "config/includes.chroot/usr/local/bin/nebula-store",
+    "config/includes.chroot/usr/local/bin/nebula-settings",
     "config/includes.chroot/usr/local/bin/nebula-shell",
     "config/includes.chroot/usr/local/bin/nebulaos-shell-loop",
     "config/includes.chroot/etc/nebulaos/wayfire.ini",
@@ -82,7 +87,12 @@ if wf.is_file():
 # Python compiles
 for py_rel in ("config/includes.chroot/usr/local/bin/nebulaos-welcome",
                "config/includes.chroot/usr/local/lib/nebulaos/configure-calamares.py",
-               "config/includes.chroot/usr/local/bin/nebula-shell"):
+               "config/includes.chroot/usr/local/bin/nebula-shell",
+               "config/includes.chroot/usr/local/lib/nebulaos/nebula_common.py",
+               "config/includes.chroot/usr/local/bin/nebula-files",
+               "config/includes.chroot/usr/local/bin/nebula-terminal",
+               "config/includes.chroot/usr/local/bin/nebula-store",
+               "config/includes.chroot/usr/local/bin/nebula-settings"):
     py = ROOT / py_rel
     if py.is_file():
         try:

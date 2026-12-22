@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Nebula App Store
+Exec=nebula-store
+Icon=system-software-install
+Categories=System;PackageManager;
+StartupNotify=true

@@ -1,0 +1,377 @@
+#!/usr/bin/env python3
+"""Nebula Files: the NebulaOS file explorer."""
+
+import os
+import shutil
+import sys
+
+sys.path.insert(0, "/usr/local/lib/nebulaos")
+import nebula_common as nc  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+
+HOME = os.path.expanduser("~")
+TRASH = os.path.join(GLib.get_user_data_dir(), "Trash", "files")
+
+
+def special(directory):
+    return GLib.get_user_special_dir(directory) or HOME
+
+
+class Files(Gtk.ApplicationWindow):
+    clipboard_paths = []
+    clipboard_cut = False
+
+    def __init__(self, app, folder):
+        super().__init__(application=app, title="Files")
+        self.add_css_class("nebula-app")
+        self.set_default_size(960, 620)
+        self.folder = folder if os.path.isdir(folder) else HOME
+        self.back_stack, self.forward_stack = [], []
+        self.hidden = False
+
+        header = Gtk.HeaderBar()
+        for name, tip, func in (("go-previous-symbolic", "Back", self.back),
+                                ("go-next-symbolic", "Forward", self.forward),
+                                ("go-up-symbolic", "Up", self.up)):
+            header.pack_start(nc.button(nc.icon(name, 16), func, tip))
+        self.path_entry = Gtk.Entry(hexpand=True, width_chars=36)
+        self.path_entry.connect("activate", lambda e: self.go(os.path.expanduser(e.get_text())))
+        header.set_title_widget(self.path_entry)
+        self.search = Gtk.SearchEntry(placeholder_text="Filter", width_chars=12)
+        self.search.connect("search-changed", lambda *_: self.grid.invalidate_filter())
+        header.pack_end(self.search)
+        header.pack_end(nc.button(nc.icon("folder-new-symbolic", 16), self.new_folder, "New folder"))
+        self.set_titlebar(header)
+
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        side.add_css_class("sidebar")
+        side.set_size_request(180, -1)
+        places = [("Home", "user-home", HOME),
+                  ("Desktop", "user-desktop", special(GLib.UserDirectory.DIRECTORY_DESKTOP)),
+                  ("Documents", "folder-documents", special(GLib.UserDirectory.DIRECTORY_DOCUMENTS)),
+                  ("Downloads", "folder-download", special(GLib.UserDirectory.DIRECTORY_DOWNLOAD)),
+                  ("Music", "folder-music", special(GLib.UserDirectory.DIRECTORY_MUSIC)),
+                  ("Pictures", "folder-pictures", special(GLib.UserDirectory.DIRECTORY_PICTURES)),
+                  ("Videos", "folder-videos", special(GLib.UserDirectory.DIRECTORY_VIDEOS)),
+                  ("Trash", "user-trash", TRASH),
+                  ("Computer", "drive-harddisk", "/")]
+        for mount in Gio.VolumeMonitor.get().get_mounts():
+            path = mount.get_root().get_path()
+            if path:
+                places.append((mount.get_name(), "drive-removable-media", path))
+        for name, icon_name, path in places:
+            row = Gtk.Box(spacing=8)
+            row.append(nc.icon(icon_name, 20))
+            row.append(nc.label(name, chars=16))
+            side.append(nc.button(row, lambda p=path: self.go(p), css="flat"))
+
+        self.grid = Gtk.FlowBox(valign=Gtk.Align.START, homogeneous=True)
+        self.grid.set_selection_mode(Gtk.SelectionMode.MULTIPLE)
+        self.grid.set_activate_on_single_click(False)
+        self.grid.set_max_children_per_line(12)
+        self.grid.set_min_children_per_line(3)
+        self.grid.set_filter_func(self.matches)
+        self.grid.connect("child-activated", lambda _g, c: self.open(c.path))
+        self.scroll = Gtk.ScrolledWindow(child=self.grid, hexpand=True, vexpand=True)
+        nc.on_right_click(self.scroll, self.background_menu)
+
+        self.status = nc.label("", "dim")
+        self.status.set_margin_start(10)
+        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        right.append(self.scroll)
+        right.append(self.status)
+        body = Gtk.Box()
+        body.append(side)
+        body.append(right)
+        self.set_child(body)
+
+        keys = Gtk.EventControllerKey()
+        keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        keys.connect("key-pressed", self.on_key)
+        self.add_controller(keys)
+        self.monitor = None
+        self.reload_source = 0
+        self.load()
+
+    # ---- navigation -----------------------------------------------------
+    def go(self, path):
+        if path == TRASH:
+            os.makedirs(TRASH, exist_ok=True)
+        if not os.path.isdir(path):
+            self.status.set_text("That folder does not exist")
+            return
+        self.back_stack.append(self.folder)
+        self.forward_stack.clear()
+        self.folder = os.path.abspath(path)
+        self.load()
+
+    def back(self):
+        if self.back_stack:
+            self.forward_stack.append(self.folder)
+            self.folder = self.back_stack.pop()
+            self.load()
+
+    def forward(self):
+        if self.forward_stack:
+            self.back_stack.append(self.folder)
+            self.folder = self.forward_stack.pop()
+            self.load()
+
+    def up(self):
+        parent = os.path.dirname(self.folder)
+        if parent != self.folder:
+            self.go(parent)
+
+    def load(self):
+        self.path_entry.set_text(self.folder)
+        self.search.set_text("")
+        self.fill()
+        if self.monitor:
+            self.monitor.cancel()
+        try:
+            self.monitor = Gio.File.new_for_path(self.folder).monitor_directory(Gio.FileMonitorFlags.NONE, None)
+            self.monitor.connect("changed", lambda *_: self.schedule_fill())
+        except GLib.Error:
+            self.monitor = None
+
+    def schedule_fill(self):
+        if not self.reload_source:
+            self.reload_source = GLib.timeout_add(350, self.fill)
+
+    def fill(self):
+        self.reload_source = 0
+        nc.clear(self.grid)
+        try:
+            names = os.listdir(self.folder)
+        except OSError as err:
+            self.status.set_text("Cannot open this folder: %s" % err.strerror)
+            return False
+        names = [n for n in names if self.hidden or not n.startswith(".")]
+        names.sort(key=lambda n: (not os.path.isdir(os.path.join(self.folder, n)), n.lower()))
+        for name in names[:2000]:
+            path = os.path.join(self.folder, name)
+            tile = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            tile.set_size_request(104, -1)
+            tile.append(nc.gicon_image(nc.file_gicon(path), 52, "text-x-generic"))
+            tile.append(nc.label(name, xalign=0.5, chars=13))
+            tile.set_tooltip_text(name)
+            child = Gtk.FlowBoxChild(child=tile)
+            child.path = path
+            nc.on_right_click(child, lambda x, y, c=child: self.item_menu(c, x, y))
+            self.grid.append(child)
+        self.status.set_text("%d items" % len(names))
+        return False
+
+    def matches(self, child):
+        query = self.search.get_text().lower()
+        return not query or query in os.path.basename(child.path).lower()
+
+    # ---- actions --------------------------------------------------------
+    def open(self, path):
+        if os.path.isdir(path):
+            self.go(path)
+        else:
+            nc.open_path(path)
+
+    def selected(self):
+        return [c.path for c in self.grid.get_selected_children()]
+
+    def item_menu(self, child, x, y):
+        if not child.is_selected():
+            self.grid.unselect_all()
+            self.grid.select_child(child)
+        paths = self.selected()
+        items = [("Open", lambda: self.open(child.path))]
+        if self.folder == TRASH:
+            items.append(("Restore", lambda: self.restore(paths)))
+            items.append(("Delete forever", lambda: self.delete_forever(paths)))
+        else:
+            items += [("Copy", lambda: self.copy(False)), ("Cut", lambda: self.copy(True)),
+                      ("Rename", lambda: self.rename(child.path)),
+                      ("Add to desktop", lambda: self.to_desktop(paths)),
+                      ("Move to Trash", self.move_to_trash)]
+            if os.path.isdir(child.path):
+                items.insert(1, ("Open in Terminal", lambda: nc.spawn(["nebula-terminal", child.path])))
+        nc.popup_menu(child, items, x, y)
+
+    def background_menu(self, x, y):
+        items = [("New folder", self.new_folder), ("New text file", self.new_file),
+                 ("Paste", self.paste), ("Open Terminal here",
+                                         lambda: nc.spawn(["nebula-terminal", self.folder])),
+                 ("Hide hidden files" if self.hidden else "Show hidden files", self.toggle_hidden)]
+        if self.folder == TRASH:
+            items = [("Empty Trash", self.empty_trash)]
+        nc.popup_menu(self.scroll, items, x, y)
+
+    def toggle_hidden(self):
+        self.hidden = not self.hidden
+        self.fill()
+
+    def report(self, errors):
+        self.status.set_text(errors[0] if errors else "Done")
+        self.schedule_fill()
+
+    def new_folder(self):
+        def make(name):
+            try:
+                os.mkdir(nc.free_path(self.folder, name))
+                self.schedule_fill()
+            except OSError as err:
+                self.report([err.strerror])
+        nc.ask(self, "New folder", "Name of the new folder", make, "New folder")
+
+    def new_file(self):
+        def make(name):
+            try:
+                with open(nc.free_path(self.folder, name), "x", encoding="utf-8"):
+                    pass
+                self.schedule_fill()
+            except OSError as err:
+                self.report([err.strerror])
+        nc.ask(self, "New text file", "Name of the new file", make, "note.txt")
+
+    def rename(self, path):
+        old = os.path.basename(path)
+
+        def apply(name):
+            target = os.path.join(os.path.dirname(path), name)
+            if name == old:
+                return
+            if os.path.lexists(target):
+                self.report(["Something with that name already exists"])
+                return
+            try:
+                os.rename(path, target)
+                self.schedule_fill()
+            except OSError as err:
+                self.report([err.strerror])
+        nc.ask(self, "Rename", "New name for " + old, apply, old)
+
+    def copy(self, cut):
+        Files.clipboard_paths, Files.clipboard_cut = self.selected(), cut
+        self.status.set_text("%d item(s) ready to paste" % len(Files.clipboard_paths))
+
+    def paste(self):
+        paths, cut, folder = list(Files.clipboard_paths), Files.clipboard_cut, self.folder
+        if not paths:
+            return
+        if cut:
+            Files.clipboard_paths = []
+        self.status.set_text("Working...")
+
+        def work():
+            errors = []
+            for source in paths:
+                try:
+                    inside = os.path.realpath(folder) + os.sep
+                    if os.path.isdir(source) and inside.startswith(os.path.realpath(source) + os.sep):
+                        raise OSError("A folder cannot be put inside itself")
+                    if cut and os.path.dirname(source) == folder:
+                        continue
+                    target = nc.free_path(folder, os.path.basename(source))
+                    if cut:
+                        shutil.move(source, target)
+                    elif os.path.isdir(source) and not os.path.islink(source):
+                        shutil.copytree(source, target, symlinks=True)
+                    else:
+                        shutil.copy2(source, target, follow_symlinks=False)
+                except (OSError, shutil.Error) as err:
+                    errors.append(str(err))
+            GLib.idle_add(self.report, errors)
+        nc.background(work)
+
+    def to_desktop(self, paths):
+        desktop = special(GLib.UserDirectory.DIRECTORY_DESKTOP)
+        errors = []
+        for path in paths:
+            try:
+                os.makedirs(desktop, exist_ok=True)
+                os.symlink(path, nc.free_path(desktop, os.path.basename(path)))
+            except OSError as err:
+                errors.append(err.strerror)
+        self.report(errors)
+
+    def move_to_trash(self):
+        self.report([e for e in (nc.trash(p) for p in self.selected()) if e])
+
+    def restore(self, paths):
+        errors = []
+        for path in paths:
+            info = os.path.join(os.path.dirname(TRASH), "info", os.path.basename(path) + ".trashinfo")
+            try:
+                with open(info, encoding="utf-8") as fh:
+                    line = next(row for row in fh if row.startswith("Path="))
+                original = GLib.uri_unescape_string(line[5:].strip(), None)
+                if not os.path.isabs(original):
+                    raise OSError("Unknown original location")
+                os.makedirs(os.path.dirname(original), exist_ok=True)
+                shutil.move(path, nc.free_path(os.path.dirname(original), os.path.basename(original)))
+                os.remove(info)
+            except (OSError, StopIteration) as err:
+                errors.append(str(err) or "Cannot restore this item")
+        self.report(errors)
+
+    def delete_forever(self, paths):
+        def work():
+            errors = []
+            for path in paths:
+                # Only ever delete things that are inside the Trash
+                if os.path.dirname(path) != TRASH:
+                    continue
+                try:
+                    if os.path.isdir(path) and not os.path.islink(path):
+                        shutil.rmtree(path)
+                    else:
+                        os.remove(path)
+                    info = os.path.join(os.path.dirname(TRASH), "info", os.path.basename(path) + ".trashinfo")
+                    if os.path.exists(info):
+                        os.remove(info)
+                except OSError as err:
+                    errors.append(err.strerror)
+            self.report(errors)
+        nc.ask(self, "Delete forever", "Delete %d item(s) forever? This cannot be undone." % len(paths), work)
+
+    def empty_trash(self):
+        if os.path.isdir(TRASH):
+            self.delete_forever([os.path.join(TRASH, n) for n in os.listdir(TRASH)])
+
+    def on_key(self, _c, key, _code, state):
+        if isinstance(self.get_focus(), Gtk.Text):
+            return False
+        ctrl = state & Gdk.ModifierType.CONTROL_MASK
+        if ctrl and key == Gdk.KEY_c:
+            self.copy(False)
+        elif ctrl and key == Gdk.KEY_x:
+            self.copy(True)
+        elif ctrl and key == Gdk.KEY_v:
+            self.paste()
+        elif ctrl and key == Gdk.KEY_h:
+            self.toggle_hidden()
+        elif key == Gdk.KEY_BackSpace:
+            self.up()
+        elif key == Gdk.KEY_F2 and self.selected():
+            self.rename(self.selected()[0])
+        elif key == Gdk.KEY_Delete and self.selected():
+            if self.folder == TRASH:
+                self.delete_forever(self.selected())
+            else:
+                self.move_to_trash()
+        else:
+            return False
+        return True
+
+
+class App(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.nebulaos.Files", flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+
+    def do_command_line(self, line):
+        args = line.get_arguments()[1:]
+        folder = line.create_file_for_arg(args[0]).get_path() if args else HOME
+        nc.apply_css(nc.BASE_CSS)
+        Files(self, folder or HOME).present()
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(App().run(sys.argv))

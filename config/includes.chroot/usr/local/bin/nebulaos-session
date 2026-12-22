@@ -15,7 +15,11 @@ fi
 mkdir -p "$HOME/.cache"
 log="$HOME/.cache/nebula-session.log"
 start=$(date +%s)
-dbus-run-session wayfire -c /etc/nebulaos/wayfire.ini >"$log" 2>&1
+# Your own copy of the window settings, so the Settings app can change them
+wm="${XDG_CONFIG_HOME:-$HOME/.config}/nebula/wayfire.ini"
+mkdir -p "$(dirname "$wm")"
+[ -s "$wm" ] || cp /etc/nebulaos/wayfire.ini "$wm"
+dbus-run-session wayfire -c "$wm" >"$log" 2>&1
 status=$?
 
 # If the window manager could not start at all, fall back to Plasma

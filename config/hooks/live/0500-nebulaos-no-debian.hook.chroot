@@ -52,6 +52,7 @@ if command -v update-alternatives >/dev/null 2>&1 && [ -f "$wall" ]; then
   update-alternatives --set desktop-background "$wall" || true
 fi
 
+chmod +x /usr/local/bin/nebula-files /usr/local/bin/nebula-terminal /usr/local/bin/nebula-store /usr/local/bin/nebula-settings
 chmod +x /usr/local/bin/nebula-shell /usr/local/bin/nebulaos-shell-loop /usr/local/bin/nebulaos-session
 echo "wayfire: $(command -v wayfire || echo MISSING)"
 echo "layer shell: $(ls /usr/lib/*/girepository-1.0/Gtk4LayerShell-1.0.typelib 2>/dev/null || echo MISSING)"

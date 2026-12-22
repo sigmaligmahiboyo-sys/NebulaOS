@@ -21,6 +21,9 @@ gi.require_version("Gtk4LayerShell", "1.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 from gi.repository import Gtk4LayerShell as Layer  # noqa: E402
 
+sys.path.insert(0, "/usr/local/lib/nebulaos")
+import nebula_common as nc  # noqa: E402
+
 APP_ID = "org.nebulaos.Shell"
 BAR_HEIGHT = 58
 GAP = 10
@@ -53,6 +56,9 @@ window.nebula { background: transparent; color: #eceaff; }
 }
 .nebula button.pill { background: rgba(255, 255, 255, 0.09); padding: 10px; }
 .nebula button.pill.on { background: linear-gradient(120deg, #7c3aed, #22d3ee); }
+.desk button { padding: 8px; }
+.desk label { color: #ffffff; text-shadow: 0 1px 4px #000000; font-size: 12px; }
+popover contents { background: #17132e; color: #eceaff; border-radius: 14px; border: 1px solid rgba(124,58,237,0.6); }
 .title { font-size: 17px; font-weight: 800; }
 .dim { color: #9d99c4; font-size: 12px; }
 .clock { font-weight: 700; }
@@ -61,14 +67,6 @@ window.nebula { background: transparent; color: #eceaff; }
 .nebula progressbar trough, .nebula progressbar progress { min-height: 8px; border-radius: 8px; }
 .nebula progressbar progress { background: linear-gradient(90deg, #7c3aed, #22d3ee); }
 """
-
-PINNED = [
-    ("Firefox", ["firefox-esr"], "firefox-esr"),
-    ("Files", ["dolphin"], "system-file-manager"),
-    ("Terminal", ["konsole"], "utilities-terminal"),
-    ("App store", ["plasma-discover"], "plasmadiscover"),
-]
-
 
 def run(cmd, timeout=4):
     """Run a command and return its output, or '' if it fails or is missing."""
@@ -250,6 +248,10 @@ class Shell(Gtk.Application):
         self.setting_volume = False
         self.volume_source = 0
         self.ready = False
+        self.settings = nc.load_settings()
+        self.wallpaper_proc = None
+        self.wallpaper_path = None
+        self.night_proc = None
 
     # ---- start up -------------------------------------------------------
     def do_startup(self):
@@ -267,26 +269,198 @@ class Shell(Gtk.Application):
         if self.ready:
             return
         self.ready = True
-        provider = Gtk.CssProvider()
-        provider.load_from_data(CSS.encode())
-        display = Gdk.Display.get_default()
-        Gtk.StyleContext.add_provider_for_display(
-            display, provider, Gtk.STYLE_PROVIDER_PRIORITY_USER
-        )
-        settings = Gtk.Settings.get_default()
-        settings.set_property("gtk-application-prefer-dark-theme", True)
-        if os.path.isdir("/usr/share/icons/Papirus-Dark"):
-            settings.set_property("gtk-icon-theme-name", "Papirus-Dark")
+        self.apply_theme()
         self.build_menu()
         self.build_quick()
         self.build_monitor()
         self.build_bar()
+        self.build_desktop()
+        self.apply_wallpaper()
+        self.watch_settings()
         self.tick()
         self.poll_tasks()
         self.poll_status()
         GLib.timeout_add_seconds(1, self.tick)
         GLib.timeout_add(1200, self.poll_tasks)
         GLib.timeout_add_seconds(3, self.poll_status)
+
+    # ---- settings, wallpaper and desktop icons ---------------------------
+    def apply_theme(self):
+        css = CSS.replace("#7c3aed", "@A1").replace("#22d3ee", "@A2")
+        css = css.replace("rgba(124, 58, 237, ", "alpha(@A1, ").replace("rgba(124,58,237,", "alpha(@A1,")
+        css = css.replace("rgba(34, 211, 238, ", "alpha(@A2, ")
+        nc.apply_css(css, "shell")
+        nc.apply_css(nc.BASE_CSS, "app")
+
+    def apply_wallpaper(self):
+        path = self.settings["wallpaper"]
+        if not os.path.isfile(path):
+            path = nc.DEFAULT_WALLPAPER
+        if path == self.wallpaper_path:
+            return
+        self.wallpaper_path = path
+        old = self.wallpaper_proc
+        self.wallpaper_proc = nc.spawn(["swaybg", "-i", path, "-m", "fill"])
+        if old:
+            GLib.timeout_add(700, lambda: old.terminate() or old.wait() and False)
+
+    def watch_settings(self):
+        os.makedirs(nc.CONFIG_DIR, exist_ok=True)
+        folder = Gio.File.new_for_path(nc.CONFIG_DIR)
+        self.settings_monitor = folder.monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, None)
+        self.settings_monitor.connect("changed", lambda *_: GLib.timeout_add(150, self.reload_settings))
+
+    def reload_settings(self):
+        new = nc.load_settings()
+        if new != self.settings:
+            self.settings = new
+            self.apply_theme()
+            self.apply_wallpaper()
+            self.fill_pinned()
+            self.fill_desktop()
+        return False
+
+    def fill_pinned(self):
+        nc.clear(self.pinned_box)
+        for app_id in self.settings["pinned"]:
+            info = nc.app_info(app_id)
+            if not info:
+                continue
+            btn = button(nc.gicon_image(info.get_icon(), 28), lambda i=info: self.open_app(i),
+                         info.get_display_name())
+            nc.on_right_click(btn, lambda x, y, w=btn, a=app_id: nc.popup_menu(
+                w, [("Unpin from taskbar", lambda: self.unpin(a)),
+                    ("Taskbar settings", lambda: self.launch(["nebula-settings", "taskbar"]))]))
+            self.pinned_box.append(btn)
+
+    def pin(self, app_id):
+        pinned = nc.load_settings()["pinned"]
+        if app_id not in pinned:
+            nc.set_setting("pinned", pinned + [app_id])
+
+    def unpin(self, app_id):
+        nc.set_setting("pinned", [p for p in nc.load_settings()["pinned"] if p != app_id])
+
+    def desktop_dir(self):
+        return GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DESKTOP) or os.path.expanduser("~/Desktop")
+
+    def build_desktop(self):
+        win = Gtk.Window(application=self)
+        win.add_css_class("nebula")
+        Layer.init_for_window(win)
+        Layer.set_namespace(win, "nebula-desktop")
+        Layer.set_layer(win, Layer.Layer.BOTTOM)
+        for edge in (Layer.Edge.TOP, Layer.Edge.BOTTOM, Layer.Edge.LEFT, Layer.Edge.RIGHT):
+            Layer.set_anchor(win, edge, True)
+        Layer.set_keyboard_mode(win, Layer.KeyboardMode.ON_DEMAND)
+        self.desk = Gtk.FlowBox(orientation=Gtk.Orientation.VERTICAL, selection_mode=Gtk.SelectionMode.NONE)
+        self.desk.add_css_class("desk")
+        self.desk.set_halign(Gtk.Align.START)
+        self.desk.set_valign(Gtk.Align.FILL)
+        self.desk.set_max_children_per_line(20)
+        for edge in ("top", "start", "bottom"):
+            getattr(self.desk, "set_margin_" + edge)(14)
+        holder = Gtk.Box()
+        holder.append(self.desk)
+        nc.on_right_click(holder, lambda x, y: nc.popup_menu(holder, [
+            ("New folder", self.new_desktop_folder),
+            ("Open Files", lambda: self.launch(["nebula-files"])),
+            ("Open Terminal", lambda: self.launch(["nebula-terminal"])),
+            ("Change wallpaper", lambda: self.launch(["nebula-settings", "look"])),
+            ("Settings", lambda: self.launch(["nebula-settings"]))], x, y))
+        win.set_child(holder)
+        win.present()
+        os.makedirs(self.desktop_dir(), exist_ok=True)
+        self.desk_monitor = Gio.File.new_for_path(self.desktop_dir()).monitor_directory(
+            Gio.FileMonitorFlags.WATCH_MOVES, None)
+        self.desk_monitor.connect("changed", lambda *_: GLib.timeout_add(300, self.fill_desktop))
+        self.desk_state = None
+        self.fill_desktop()
+
+    def desktop_tile(self, name, gicon, on_open, menu):
+        tile = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        tile.set_size_request(86, -1)
+        tile.append(nc.gicon_image(gicon, 48, "text-x-generic"))
+        tile.append(nc.label(name, xalign=0.5, chars=11))
+        btn = button(tile, on_open, name)
+        if menu:
+            nc.on_right_click(btn, lambda x, y: nc.popup_menu(btn, menu))
+        self.desk.append(btn)
+
+    def fill_desktop(self):
+        folder = self.desktop_dir()
+        try:
+            names = sorted(n for n in os.listdir(folder) if not n.startswith("."))
+        except OSError:
+            names = []
+        state = (self.settings["desktop_icons"], tuple(names))
+        if state == self.desk_state:
+            return False
+        self.desk_state = state
+        nc.clear(self.desk)
+        if not self.settings["desktop_icons"]:
+            return False
+        trash_dir = os.path.join(GLib.get_user_data_dir(), "Trash", "files")
+        self.desktop_tile("Home", Gio.ThemedIcon.new("user-home"),
+                          lambda: self.launch(["nebula-files", os.path.expanduser("~")]), None)
+        self.desktop_tile("Trash", Gio.ThemedIcon.new("user-trash"),
+                          lambda: (os.makedirs(trash_dir, exist_ok=True),
+                                   self.launch(["nebula-files", trash_dir])), None)
+        if self.live and shutil.which("calamares"):
+            self.desktop_tile("Install NebulaOS", Gio.ThemedIcon.new("system-software-install"),
+                              lambda: self.launch(["sudo", "-E", "calamares"]), None)
+        for name in names[:80]:
+            path = os.path.join(folder, name)
+            menu = [("Open", lambda p=path: nc.open_path(p)),
+                    ("Rename", lambda p=path: self.rename_item(p)),
+                    ("Move to Trash", lambda p=path: nc.trash(p))]
+            title, gicon = name, nc.file_gicon(path)
+            if name.endswith(".desktop"):
+                try:
+                    info = Gio.DesktopAppInfo.new_from_filename(path)
+                except TypeError:
+                    info = None
+                if info:
+                    title, gicon = info.get_display_name(), info.get_icon()
+            self.desktop_tile(title, gicon, lambda p=path: nc.open_path(p), menu)
+        return False
+
+    def new_desktop_folder(self):
+        def make(name):
+            try:
+                os.mkdir(nc.free_path(self.desktop_dir(), name))
+            except OSError:
+                pass
+        nc.ask(self, "New folder", "Name of the new folder", make, "New folder")
+
+    def rename_item(self, path):
+        def apply(name):
+            target = os.path.join(os.path.dirname(path), name)
+            if not os.path.lexists(target):
+                try:
+                    os.rename(path, target)
+                except OSError:
+                    pass
+        nc.ask(self, "Rename", "New name", apply, os.path.basename(path))
+
+    def add_to_desktop(self, info):
+        source = info.get_filename()
+        if source:
+            try:
+                os.makedirs(self.desktop_dir(), exist_ok=True)
+                os.symlink(source, nc.free_path(self.desktop_dir(), os.path.basename(source)))
+            except OSError:
+                pass
+
+    def tile_menu(self, widget, info):
+        app_id = (info.get_id() or "")[:-8]
+        items = [("Open", lambda: self.open_app(info))]
+        if app_id in self.settings["pinned"]:
+            items.append(("Unpin from taskbar", lambda: self.unpin(app_id)))
+        elif app_id:
+            items.append(("Pin to taskbar", lambda: self.pin(app_id)))
+        items.append(("Add to desktop", lambda: self.add_to_desktop(info)))
+        nc.popup_menu(widget, items)
 
     def toggle(self, popup):
         if popup.visible():
@@ -320,11 +494,9 @@ class Shell(Gtk.Application):
 
         left = Gtk.Box(spacing=6)
         left.append(button("✦ Nebula", lambda: self.toggle(self.menu), "Start menu", "start"))
-        for name, cmd, icon_name in PINNED:
-            if shutil.which(cmd[0]):
-                left.append(button(icon(icon_name), lambda c=cmd: self.launch(c), name))
-        if self.live and shutil.which("calamares"):
-            left.append(button("Install NebulaOS", lambda: self.launch(["sudo", "-E", "calamares"]), None, "on"))
+        self.pinned_box = Gtk.Box(spacing=4)
+        left.append(self.pinned_box)
+        self.fill_pinned()
         bar.set_start_widget(left)
 
         self.task_box = Gtk.Box(spacing=6)
@@ -382,6 +554,16 @@ class Shell(Gtk.Application):
         scroll.set_size_request(-1, 390)
         box.append(scroll)
 
+        folders = Gtk.Box(spacing=6, homogeneous=True)
+        for text, directory in (("Documents", GLib.UserDirectory.DIRECTORY_DOCUMENTS),
+                                ("Downloads", GLib.UserDirectory.DIRECTORY_DOWNLOAD),
+                                ("Pictures", GLib.UserDirectory.DIRECTORY_PICTURES),
+                                ("Music", GLib.UserDirectory.DIRECTORY_MUSIC)):
+            path = GLib.get_user_special_dir(directory) or os.path.expanduser("~/" + text)
+            folders.append(button(text, lambda p=path: (os.makedirs(p, exist_ok=True),
+                                                        self.launch(["nebula-files", p]))))
+        box.append(folders)
+
         power = Gtk.Box(spacing=6)
         user = label(GLib.get_real_name() if GLib.get_real_name() != "Unknown" else GLib.get_user_name(), "title")
         user.set_hexpand(True)
@@ -417,6 +599,7 @@ class Shell(Gtk.Application):
             tile.append(label(info.get_display_name(), xalign=0.5, chars=12))
             btn = button(tile, lambda i=info: self.open_app(i), info.get_display_name())
             btn.app_info = info
+            nc.on_right_click(btn, lambda x, y, w=btn, i=info: self.tile_menu(w, i))
             self.grid.append(btn)
         self.search.set_text("")
         self.search.grab_focus()
@@ -458,6 +641,23 @@ class Shell(Gtk.Application):
         self.net_label = label("", "dim", chars=36)
         box.append(self.net_label)
 
+        extra = Gtk.Grid(column_spacing=10, row_spacing=8, column_homogeneous=True)
+        self.dnd_btn = button("Do not disturb", self.toggle_dnd, css="pill")
+        self.night_btn = button("Night light", self.toggle_night, css="pill")
+        self.mic_btn = button("Mute mic", self.toggle_mic, css="pill")
+        self.air_btn = button("Airplane mode", self.toggle_airplane, css="pill")
+        tools = [self.dnd_btn, self.night_btn, self.mic_btn, self.air_btn,
+                 button("Screenshot", lambda: self.screenshot(False), css="pill"),
+                 button("Snip area", lambda: self.screenshot(True), css="pill"),
+                 button("All windows", lambda: self.launch(["wlrctl", "toplevel", "minimize", "state:unminimized"]),
+                        "Show the desktop", "pill"),
+                 button("Power mode", self.cycle_power, css="pill")]
+        tools[6].set_label("Show desktop")
+        self.power_btn = tools[7]
+        for index, widget in enumerate(tools):
+            extra.attach(widget, index % 2, index // 2, 1, 1)
+        box.append(extra)
+
         box.append(label("Volume", "dim"))
         self.volume = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
         self.volume.connect("value-changed", self.volume_changed)
@@ -471,7 +671,7 @@ class Shell(Gtk.Application):
 
         links = Gtk.Box(spacing=8, homogeneous=True)
         links.append(button("Network settings", lambda: self.launch(["systemsettings", "kcm_networkmanagement"])))
-        links.append(button("All settings", lambda: self.launch(["systemsettings"])))
+        links.append(button("All settings", lambda: self.launch(["nebula-settings"])))
         box.append(links)
 
     def toggle_wifi(self):
@@ -481,6 +681,57 @@ class Shell(Gtk.Application):
     def toggle_bluetooth(self):
         on = self.bt_btn.has_css_class("on")
         background(run, ["bluetoothctl", "power", "off" if on else "on"])
+
+    def mark(self, widget, on):
+        if on:
+            widget.add_css_class("on")
+        else:
+            widget.remove_css_class("on")
+
+    def toggle_dnd(self):
+        on = self.dnd_btn.has_css_class("on")
+        spawn(["makoctl", "mode", "-r" if on else "-a", "do-not-disturb"])
+        self.mark(self.dnd_btn, not on)
+
+    def toggle_night(self):
+        if self.night_proc and self.night_proc.poll() is None:
+            self.night_proc.terminate()
+            self.night_proc = None
+        else:
+            # Sunrise and sunset set equal-ish so the warm colour applies right away
+            self.night_proc = nc.spawn(["wlsunset", "-T", "4001", "-t", "4000", "-S", "23:59", "-s", "00:00"])
+        self.mark(self.night_btn, self.night_proc is not None)
+
+    def toggle_mic(self):
+        spawn(["pactl", "set-source-mute", "@DEFAULT_SOURCE@", "toggle"])
+        self.mark(self.mic_btn, not self.mic_btn.has_css_class("on"))
+
+    def toggle_airplane(self):
+        on = self.air_btn.has_css_class("on")
+        background(run, ["nmcli", "radio", "all", "on" if on else "off"])
+        background(run, ["bluetoothctl", "power", "on" if on else "off"])
+        self.mark(self.air_btn, not on)
+
+    def screenshot(self, area):
+        self.quick.hide()
+        region = '-g "$(slurp)" ' if area else ""
+        script = ('mkdir -p "$HOME/Pictures" && sleep 0.5 && grim ' + region +
+                  '"$HOME/Pictures/screenshot-$(date +%F-%H%M%S).png" && notify-send "Screenshot saved" "In your Pictures folder"')
+        spawn(["sh", "-c", script])
+
+    def cycle_power(self):
+        order = ["power-saver", "balanced", "performance"]
+
+        def work():
+            current = run(["powerprofilesctl", "get"])
+            if current not in order:
+                GLib.idle_add(self.power_btn.set_label, "Not available")
+                return
+            wanted = order[(order.index(current) + 1) % len(order)]
+            run(["powerprofilesctl", "set", wanted])
+            now = run(["powerprofilesctl", "get"])
+            GLib.idle_add(self.power_btn.set_label, now.replace("-", " ").capitalize())
+        background(work)
 
     def volume_changed(self, scale):
         if self.setting_volume:
@@ -653,7 +904,8 @@ class Shell(Gtk.Application):
             meter.set_fraction(value)
         self.speed_label.set_text("Download  %.0f KB/s" % (speed / 1024))
         self.graph.queue_draw()
-        self.clock.set_text(time.strftime("%H:%M\n%d %b"))
+        self.clock.set_text(time.strftime("%H:%M\n%d %b" if self.settings["clock_24h"] else "%I:%M %p\n%d %b"))
+        self.stat_label.get_parent().set_visible(self.settings["show_stats"])
         self.clock.set_justify(Gtk.Justification.CENTER)
         return True
 
