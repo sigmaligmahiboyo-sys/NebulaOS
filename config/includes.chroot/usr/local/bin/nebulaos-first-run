@@ -1,59 +1,15 @@
 #!/bin/sh
-# Runs on login. Sets the wallpaper once, and inside the Nebula DE session
-# builds the Nebula layout once per user:
-#   top bar    : app menu + centred clock
-#   bottom bar : start menu, app taskbar, music controls, live CPU and memory
-#                monitor, tray icons (Wi-Fi, Bluetooth, volume, battery)
-[ -e "$XDG_RUNTIME_DIR/nebulaos-session" ] || exit 0
-marker="$HOME/.config/nebulaos-nebula-layout-v3"
+# Runs once per user on the first KDE Plasma login: sets the wallpaper.
+marker="$HOME/.config/nebulaos-kde-setup-done"
 [ -e "$marker" ] && exit 0
-
 for i in $(seq 1 40); do
   pgrep -x plasmashell >/dev/null 2>&1 && break
   sleep 1
 done
-sleep 4
-
+sleep 3
 if command -v plasma-apply-wallpaperimage >/dev/null 2>&1; then
   plasma-apply-wallpaperimage /usr/share/backgrounds/nebulaos/nebula.png || true
 fi
-
-SCRIPT='
-var old = panels();
-function tryset(fn) { try { fn(); } catch (e) {} }
-function widget(p, id) { tryset(function () { p.addWidget(id); }); }
-
-var top = new Panel();
-top.location = "top";
-top.height = 32;
-tryset(function () { top.floating = true; });
-tryset(function () { top.opacity = "translucent"; });
-widget(top, "org.kde.plasma.appmenu");
-widget(top, "org.kde.plasma.panelspacer");
-widget(top, "org.kde.plasma.digitalclock");
-widget(top, "org.kde.plasma.panelspacer");
-
-var bar = new Panel();
-bar.location = "bottom";
-bar.height = 54;
-tryset(function () { bar.floating = true; });
-tryset(function () { bar.opacity = "translucent"; });
-tryset(function () { bar.lengthMode = "custom"; });
-widget(bar, "org.kde.plasma.kickoff");
-widget(bar, "org.kde.plasma.icontasks");
-widget(bar, "org.kde.plasma.panelspacer");
-widget(bar, "org.kde.plasma.mediacontroller");
-widget(bar, "org.kde.plasma.systemmonitor.cpu");
-widget(bar, "org.kde.plasma.systemmonitor.memory");
-widget(bar, "org.kde.plasma.systemtray");
-widget(bar, "org.kde.plasma.showdesktop");
-
-for (var i = 0; i < old.length; i++) { old[i].remove(); }
-'
-
-if busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell \
-     evaluateScript s "$SCRIPT" >/dev/null 2>&1; then
-  mkdir -p "$HOME/.config"
-  : > "$marker"
-fi
+mkdir -p "$HOME/.config"
+: > "$marker"
 exit 0

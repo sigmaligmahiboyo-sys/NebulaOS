@@ -78,7 +78,7 @@ lb config noauto \
   --iso-publisher "NebulaOS Project" \
   --iso-volume "NebulaOS" \
   --image-name "nebulaos" \
-  --bootappend-live "boot=live components quiet hostname=nebulaos locales=en_US.UTF-8 keyboard-layouts=us"
+  --bootappend-live "boot=live components quiet hostname=nebulaos username=nebula locales=en_US.UTF-8 keyboard-layouts=us"
 
 echo "==> Branding boot menus"
 if [ -d /usr/share/live/build/bootloaders ]; then

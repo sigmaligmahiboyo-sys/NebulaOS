@@ -1,6 +1,7 @@
 [Unit]
 Description=NebulaOS live session automatic login
 ConditionKernelCommandLine=boot=live
+After=live-config.service
 Before=display-manager.service
 
 [Service]

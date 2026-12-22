@@ -1,9 +1,25 @@
 #!/bin/sh
-# Starts the Nebula DE: a Plasma session that applies the Nebula layout on login.
-if [ -n "$XDG_RUNTIME_DIR" ]; then
-  : > "$XDG_RUNTIME_DIR/nebulaos-session" 2>/dev/null || true
+# Starts Nebula DE (Wayfire window manager + Nebula Shell).
+export XDG_CURRENT_DESKTOP=Nebula:wlroots
+export XDG_SESSION_TYPE=wayland
+export XDG_MENU_PREFIX=plasma-
+export QT_QPA_PLATFORM="wayland;xcb"
+export QT_QPA_PLATFORMTHEME=kde
+export MOZ_ENABLE_WAYLAND=1
+# Virtual machines (VMware and friends) need these to draw correctly
+if command -v systemd-detect-virt >/dev/null 2>&1 && systemd-detect-virt -q; then
+  export WLR_NO_HARDWARE_CURSORS=1
+  export WLR_RENDERER_ALLOW_SOFTWARE=1
 fi
-if [ -x /usr/libexec/plasma-dbus-run-session-if-needed ]; then
-  exec /usr/libexec/plasma-dbus-run-session-if-needed startplasma-wayland
+
+mkdir -p "$HOME/.cache"
+log="$HOME/.cache/nebula-session.log"
+start=$(date +%s)
+dbus-run-session wayfire -c /etc/nebulaos/wayfire.ini >"$log" 2>&1
+status=$?
+
+# If the window manager could not start at all, fall back to Plasma
+if [ "$status" -ne 0 ] && [ $(($(date +%s) - start)) -lt 15 ]; then
+  exec startplasma-wayland
 fi
-exec startplasma-wayland
+exit "$status"

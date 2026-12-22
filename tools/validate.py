@@ -27,6 +27,12 @@ REQUIRED = [
     "config/includes.chroot/usr/share/nebulaos/logo.txt",
     "config/includes.chroot/etc/xdg/fastfetch/config.jsonc",
     "config/includes.chroot/etc/xdg/kdeglobals",
+    "config/includes.chroot/usr/local/bin/nebula-shell",
+    "config/includes.chroot/usr/local/bin/nebulaos-shell-loop",
+    "config/includes.chroot/etc/nebulaos/wayfire.ini",
+    "config/includes.chroot/etc/nebulaos/mako.conf",
+    "config/includes.chroot/etc/live/config.conf.d/nebulaos.conf",
+    "config/hooks/live/0500-nebulaos-no-debian.hook.chroot",
     "config/includes.chroot/usr/share/wayland-sessions/nebula.desktop",
     "config/includes.chroot/usr/local/bin/nebulaos-session",
     "config/includes.chroot/var/lib/sddm/state.conf",
@@ -75,7 +81,8 @@ if wf.is_file():
 
 # Python compiles
 for py_rel in ("config/includes.chroot/usr/local/bin/nebulaos-welcome",
-               "config/includes.chroot/usr/local/lib/nebulaos/configure-calamares.py"):
+               "config/includes.chroot/usr/local/lib/nebulaos/configure-calamares.py",
+               "config/includes.chroot/usr/local/bin/nebula-shell"):
     py = ROOT / py_rel
     if py.is_file():
         try:
@@ -91,7 +98,10 @@ for rel in ("build.sh", "config/hooks/live/0100-nebulaos-setup.hook.chroot",
             "config/hooks/live/0300-nebulaos-brand-binary.hook.binary",
             "config/hooks/live/0400-nebulaos-installer-pages.hook.chroot",
             "config/includes.chroot/usr/local/lib/nebulaos/live-autologin.sh",
-            "config/includes.chroot/usr/local/bin/nebulaos-first-run"):
+            "config/includes.chroot/usr/local/bin/nebulaos-first-run",
+            "config/includes.chroot/usr/local/bin/nebulaos-session",
+            "config/includes.chroot/usr/local/bin/nebulaos-shell-loop",
+            "config/hooks/live/0500-nebulaos-no-debian.hook.chroot"):
     p = ROOT / rel
     if p.is_file():
         shell = "bash" if rel.endswith(".sh") else "sh"

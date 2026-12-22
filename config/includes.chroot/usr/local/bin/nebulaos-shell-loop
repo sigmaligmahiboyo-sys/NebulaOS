@@ -1,0 +1,8 @@
+#!/bin/sh
+# Keeps the Nebula taskbar running: restart it if it ever crashes (up to 5 times).
+n=0
+while [ "$n" -lt 5 ]; do
+  /usr/local/bin/nebula-shell && break
+  n=$((n + 1))
+  sleep 2
+done

@@ -35,7 +35,7 @@ APPS = [
 ]
 
 DESKTOPS = [
-    ("nebula", "Nebula DE (default)", "Floating taskbar, start menu, Wi-Fi/Bluetooth tray, music and live system monitor", ["kde-plasma-desktop"], True),
+    ("nebula", "Nebula DE (default)", "Our own desktop: taskbar, start menu, window animations, music and live system monitor", ["kde-plasma-desktop"], True),
     ("kde", "KDE Plasma", "The NebulaOS default desktop", ["kde-plasma-desktop"], False),
     ("gnome", "GNOME", "A clean, modern desktop", ["gnome-core"], False),
     ("xfce", "XFCE", "Light and fast", ["task-xfce-desktop"], False),
