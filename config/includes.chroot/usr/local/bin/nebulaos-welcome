@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""NebulaOS Welcome: a friendly first window so nobody needs a terminal."""
+
+import os
+import shutil
+import sys
+
+sys.path.insert(0, "/usr/local/lib/nebulaos")
+import nebula_common as nc  # noqa: E402
+from gi.repository import GLib, Gtk  # noqa: E402
+
+
+def is_live():
+    try:
+        with open("/proc/cmdline", encoding="utf-8") as fh:
+            return "boot=live" in fh.read()
+    except OSError:
+        return False
+
+
+class Welcome(Gtk.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Welcome")
+        self.add_css_class("nebula-app")
+        self.set_default_size(520, 480)
+        self.set_titlebar(Gtk.HeaderBar())
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        for side in ("top", "bottom", "start", "end"):
+            getattr(box, "set_margin_" + side)(22)
+        box.append(nc.label("Welcome to NebulaOS", "title", xalign=0.5))
+        box.append(nc.label("Press the Windows key for the start menu", "dim", xalign=0.5))
+        if is_live() and shutil.which("calamares"):
+            box.append(nc.button("Install NebulaOS", lambda: nc.spawn(["sudo", "-E", "calamares"]), css="accent"))
+        for text, cmd in (("Connect to the internet", ["nebula-settings", "network"]),
+                          ("Choose your look", ["nebula-settings", "look"]),
+                          ("Get apps", ["nebula-store"]),
+                          ("Browse your files", ["nebula-files"])):
+            box.append(nc.button(text, lambda c=cmd: nc.spawn(c)))
+        if not is_live() and "NVIDIA" in nc.run(["lspci"]).upper():
+            box.append(nc.button("Install the NVIDIA graphics driver", self.nvidia))
+        self.message = nc.label("", "dim", chars=50)
+        box.append(self.message)
+        self.set_child(Gtk.ScrolledWindow(child=box))
+
+    def nvidia(self):
+        def work():
+            self.message.set_text("Installing the driver, this takes a few minutes...")
+
+            def job():
+                proc = nc.spawn(["pkexec", "sh", "-c",
+                                 "apt-get update; apt-get install -y nvidia-driver linux-headers-amd64"])
+                ok = proc is not None and proc.wait() == 0
+                GLib.idle_add(self.message.set_text,
+                              "Driver installed. Restart to use it." if ok else "The driver was not installed.")
+            nc.background(job)
+        nc.ask(self, "NVIDIA driver", "Download and install the NVIDIA driver?", work)
+
+
+class App(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.nebulaos.Welcome")
+        self.force = "--force" in sys.argv
+
+    def do_activate(self):
+        if not is_live() and not self.force:
+            # On the installed system the window shows only once
+            marker = os.path.join(GLib.get_user_config_dir(), "nebulaos-welcome-done")
+            if os.path.exists(marker):
+                return
+            try:
+                os.makedirs(os.path.dirname(marker), exist_ok=True)
+                with open(marker, "w", encoding="utf-8"):
+                    pass
+            except OSError:
+                pass
+        nc.apply_css(nc.BASE_CSS)
+        (self.props.active_window or Welcome(self)).present()
+
+
+if __name__ == "__main__":
+    sys.exit(App().run([sys.argv[0]]))

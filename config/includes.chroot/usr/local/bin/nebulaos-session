@@ -1,0 +1,58 @@
+#!/bin/sh
+# Starts Nebula DE: the Nebula Shell on a window manager that suits the machine.
+#   labwc   : light, rounded corners (default, and always without 3D acceleration)
+#   Wayfire : animated effects, only with real 3D acceleration
+export XDG_CURRENT_DESKTOP=Nebula:wlroots
+export XDG_SESSION_TYPE=wayland
+export QT_QPA_PLATFORM="wayland;xcb"
+export MOZ_ENABLE_WAYLAND=1
+
+config="${XDG_CONFIG_HOME:-$HOME/.config}/nebula"
+mkdir -p "$config" "$HOME/.cache"
+log="$HOME/.cache/nebula-session.log"
+
+gpu=$(/usr/local/bin/nebulaos-gpu)
+if [ "$gpu" = software ]; then
+  # Draw as cheaply as possible: avoids glitches and a busy processor
+  export WLR_RENDERER=pixman
+  export WLR_RENDERER_ALLOW_SOFTWARE=1
+  export GSK_RENDERER=cairo
+  export NEBULA_LIGHT=1
+fi
+# A software mouse pointer lags, so only VMware (which needs it) gets one
+if [ "$(systemd-detect-virt 2>/dev/null)" = vmware ]; then
+  export WLR_NO_HARDWARE_CURSORS=1
+fi
+
+# Keyboard layout: your choice in Settings, otherwise the one picked at install
+if [ -r /etc/default/keyboard ]; then
+  . /etc/default/keyboard
+  export XKB_DEFAULT_LAYOUT="${XKBLAYOUT:-us}" XKB_DEFAULT_VARIANT="${XKBVARIANT:-}"
+fi
+choice=$(sed -n 's/.*"keyboard": *"\([a-z]*\)".*/\1/p' "$config/settings.json" 2>/dev/null)
+if [ -n "$choice" ]; then
+  export XKB_DEFAULT_LAYOUT="$choice" XKB_DEFAULT_VARIANT=""
+fi
+
+mode=rounded
+if grep -qs '"wm": *"effects"' "$config/settings.json"; then
+  mode=effects
+fi
+
+start=$(date +%s)
+status=1
+if [ "$mode" = effects ] && [ "$gpu" = hardware ]; then
+  wm="$config/wayfire.ini"
+  [ -s "$wm" ] || cp /etc/nebulaos/wayfire.ini "$wm"
+  dbus-run-session wayfire -c "$wm" >"$log" 2>&1
+  status=$?
+  # If the effects window manager failed at once, use the light one instead
+  if [ "$status" -ne 0 ] && [ $(($(date +%s) - start)) -lt 15 ]; then
+    mode=rounded
+  fi
+fi
+if [ "$mode" != effects ] || [ "$gpu" != hardware ]; then
+  dbus-run-session labwc -C /etc/nebulaos/labwc >"$log" 2>&1
+  status=$?
+fi
+exit "$status"

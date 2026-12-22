@@ -1,0 +1,98 @@
+#!/bin/sh
+# Runs inside the chroot after the other hooks: removes leftover Debian/GNU
+# wording, hides the Debian welcome tour, renames Firefox ESR and prints a
+# report into the build log so problems are easy to spot.
+set -e
+
+echo "NebulaOS finish hook: start"
+
+# ---- 1. Brand EVERY Calamares branding folder (whichever one gets used) ----
+for desc in $(find /etc/calamares /usr/share/calamares -name branding.desc 2>/dev/null); do
+  dir="$(dirname "$desc")"
+
+  find "$dir" -type f \( -name '*.desc' -o -name '*.qml' -o -name '*.conf' -o -name '*.js' \) \
+    -exec sed -i 's#Debian GNU/Linux#NebulaOS#g; s#Debian#NebulaOS#g' {} +
+
+  sed -i -E 's/^([[:space:]]+)(version|shortVersion):.*/\1\2: "1.1"/' "$desc"
+  sed -i -E 's/^([[:space:]]+)(versionedName|shortVersionedName):.*/\1\2: "NebulaOS 1.1"/' "$desc"
+  sed -i -E 's#^([[:space:]]+)(productUrl|supportUrl|knownIssuesUrl|releaseNotesUrl|donateUrl):.*#\1\2: "https://github.com"#' "$desc"
+
+  for key in productLogo productIcon productWelcome productBanner; do
+    line="$(grep -E "^[[:space:]]*$key:" "$desc" | head -n 1 || true)"
+    [ -n "$line" ] || continue
+    img="$(echo "$line" | sed -E "s/^[^:]*:[[:space:]]*//; s/[[:space:]]*#.*//; s/[\"']//g")"
+    case "$img" in
+      *.png) ;;
+      *) continue ;;
+    esac
+    [ -f "$dir/$img" ] || continue
+    dims="$(python3 -c 'import struct,sys; d=open(sys.argv[1],"rb").read(24); print(*struct.unpack(">II", d[16:24]))' "$dir/$img" 2>/dev/null || true)"
+    [ -n "$dims" ] || continue
+    w="${dims% *}"
+    h="${dims#* }"
+    rsvg-convert -w "$w" -h "$h" --keep-aspect-ratio /usr/share/nebulaos/logo.svg -o "$dir/$img" || true
+  done
+  echo "branded Calamares folder: $dir"
+done
+
+# Installer starts with splash on the installed system too
+for conf in /etc/calamares/modules/grubcfg.conf /usr/share/calamares/modules/grubcfg.conf; do
+  if [ -f "$conf" ] && ! grep -q '"splash"' "$conf"; then
+    sed -i 's/"quiet"/"quiet", "splash"/' "$conf"
+  fi
+done
+
+# ---- 2. Menu entries and launchers that still say Debian ----
+for f in /usr/share/applications/*.desktop; do
+  [ -f "$f" ] || continue
+  if grep -q 'Debian' "$f" 2>/dev/null; then
+    sed -i -E '/^(Name|GenericName|Comment)(\[[^]]*\])?=/{s#Debian GNU/Linux#NebulaOS#g;s#Debian#NebulaOS#g}' "$f"
+  fi
+done
+
+# ---- 3. Firefox shows up as plain "Firefox" ----
+if [ -f /usr/share/applications/firefox-esr.desktop ]; then
+  mkdir -p /usr/local/share/applications
+  sed -E 's/^(Name(\[[^]]*\])?=)Firefox ESR/\1Firefox/' \
+    /usr/share/applications/firefox-esr.desktop > /usr/local/share/applications/firefox-esr.desktop
+fi
+
+# ---- 4. No Debian welcome / "take a tour" screens (NebulaOS has its own Welcome) ----
+rm -f /etc/xdg/autostart/gnome-initial-setup-first-login.desktop
+if [ -f /usr/share/applications/org.gnome.Tour.desktop ]; then
+  mkdir -p /usr/local/share/applications
+  sed '0,/^\[Desktop Entry\]/s//[Desktop Entry]\nNoDisplay=true/' \
+    /usr/share/applications/org.gnome.Tour.desktop > /usr/local/share/applications/org.gnome.Tour.desktop
+fi
+
+# ---- 5. Boot menu of the installed system: "NebulaOS", not "Debian GNU/Linux" ----
+if [ -f /etc/grub.d/10_linux ]; then
+  sed -i 's#${GRUB_DISTRIBUTOR} GNU/Linux#${GRUB_DISTRIBUTOR}#g' /etc/grub.d/10_linux
+fi
+
+# ---- 6. Make sure pkexec exists (the Welcome app uses it to add desktops) ----
+if ! command -v pkexec >/dev/null 2>&1; then
+  apt-get update || true
+  apt-get install -y pkexec || apt-get install -y policykit-1 || true
+fi
+
+# ---- 7. fastfetch (system info tool) with the NebulaOS logo ----
+apt-get update || true
+apt-get install -y fastfetch || echo "fastfetch is not available in this release"
+gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true
+
+# ---- 8. Report for the build log ----
+echo "---- NebulaOS verify ----"
+grep -E '^(PRETTY_NAME|NAME|ID)=' /etc/os-release || true
+echo "plymouth theme: $(plymouth-set-default-theme 2>/dev/null || echo none)"
+for i in /boot/initrd.img-*; do
+  [ -f "$i" ] || continue
+  echo "$i plymouth entries: $(lsinitramfs "$i" 2>/dev/null | grep -c plymouth || true)"
+done
+echo "fastfetch: $(command -v fastfetch || echo not installed)"
+echo "calamares branding: $(grep -h '^branding:' /etc/calamares/settings.conf 2>/dev/null || echo 'settings.conf not found')"
+echo "Calamares files still mentioning Debian:"
+grep -rIl 'Debian' /etc/calamares /usr/share/calamares/branding 2>/dev/null | head -n 20 || true
+echo "---- end verify ----"
+
+exit 0

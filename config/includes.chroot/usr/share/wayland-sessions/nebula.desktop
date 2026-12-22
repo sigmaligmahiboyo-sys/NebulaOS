@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Nebula DE
+Comment=The NebulaOS desktop with its own taskbar, start menu and animations
+Exec=/usr/local/bin/nebulaos-session
+TryExec=/usr/local/bin/nebulaos-session
+DesktopNames=Nebula

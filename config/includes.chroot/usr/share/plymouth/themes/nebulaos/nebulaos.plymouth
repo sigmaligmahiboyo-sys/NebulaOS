@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=NebulaOS
+Description=NebulaOS boot animation
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/nebulaos
+ScriptFile=/usr/share/plymouth/themes/nebulaos/nebulaos.script

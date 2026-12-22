@@ -1,0 +1,121 @@
+# NebulaOS package list (Debian 13 "trixie")
+# build.sh skips any name the Debian archive does not know and says so in the build log.
+
+# --- Desktop basics ---
+papirus-icon-theme
+fonts-noto
+fonts-noto-color-emoji
+xdg-user-dirs
+xdg-desktop-portal-gtk
+
+# --- Everyday apps ---
+firefox-esr
+
+# --- App store (Debian packages + Flathub) ---
+flatpak
+fwupd
+
+# --- Installer ---
+calamares
+calamares-settings-debian
+
+# --- Live system ---
+live-boot
+live-config
+live-config-systemd
+sudo
+python3
+python3-gi
+python3-yaml
+gir1.2-gtk-4.0
+gir1.2-adw-1
+
+# --- Drivers: works out of the box on most hardware ---
+firmware-linux
+firmware-linux-nonfree
+firmware-misc-nonfree
+firmware-iwlwifi
+firmware-realtek
+firmware-atheros
+firmware-amd-graphics
+firmware-sof-signed
+intel-microcode
+amd64-microcode
+nvidia-detect
+mesa-vulkan-drivers
+libgl1-mesa-dri
+pciutils
+usbutils
+
+# --- Networking, Bluetooth, printing, storage ---
+network-manager
+bluez
+cups
+ntfs-3g
+exfatprogs
+power-profiles-daemon
+
+# --- Branding: boot animation and artwork tools ---
+plymouth
+librsvg2-bin
+librsvg2-common
+
+# --- Virtual machines: screen resize, copy/paste, drag and drop ---
+open-vm-tools-desktop
+spice-vdagent
+qemu-guest-agent
+
+# --- Video acceleration for Intel, AMD and NVIDIA (open drivers) ---
+va-driver-all
+
+# --- Less lag: compressed memory ---
+systemd-zram-generator
+# Nebula DE
+wayfire
+gir1.2-gtk4layershell-1.0
+libgtk4-layer-shell0
+python3-gi-cairo
+python3-cairo
+swaybg
+wlrctl
+playerctl
+brightnessctl
+mako-notifier
+grim
+swaylock
+xwayland
+wireplumber
+pipewire-pulse
+pulseaudio-utils
+rfkill
+dbus-user-session
+qt6-wayland
+# Nebula apps
+gir1.2-vte-3.91
+libvte-2.91-gtk4-0
+wlsunset
+slurp
+libnotify-bin
+xdg-utils
+# light window manager and display tools
+labwc
+mesa-utils
+wlr-randr
+# login screen, small everyday tools and background services
+lightdm
+lightdm-gtk-greeter
+xserver-xorg
+lxpolkit
+xdg-desktop-portal-wlr
+mousepad
+loupe
+evince
+galculator
+gnome-disk-utility
+gvfs
+udisks2
+upower
+pipewire
+pipewire-audio
+swayidle
+gnome-themes-extra

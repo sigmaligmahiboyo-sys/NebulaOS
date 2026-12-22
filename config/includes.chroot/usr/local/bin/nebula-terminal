@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Nebula Terminal: a tabbed terminal."""
+
+import os
+import sys
+
+sys.path.insert(0, "/usr/local/lib/nebulaos")
+import nebula_common as nc  # noqa: E402
+
+import gi  # noqa: E402
+
+gi.require_version("Vte", "3.91")
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango, Vte  # noqa: E402
+
+PALETTE = ["#1b1836", "#f87171", "#4ade80", "#fbbf24", "#60a5fa", "#c084fc", "#22d3ee", "#d7d4f5",
+           "#6b6794", "#fca5a5", "#86efac", "#fde68a", "#93c5fd", "#d8b4fe", "#67e8f9", "#ffffff"]
+
+
+THEMES = {
+    "Nebula": ("#eceaff", "#100d22"),
+    "Midnight": ("#d6deeb", "#011627"),
+    "Matrix": ("#4ade80", "#050a05"),
+    "Paper": ("#27233f", "#f6f4ff"),
+}
+PCRE2_CASELESS = 0x00000008
+PCRE2_MULTILINE = 0x00000400
+
+
+def rgba(text):
+    colour = Gdk.RGBA()
+    colour.parse(text)
+    return colour
+
+
+class Window(Gtk.ApplicationWindow):
+    def __init__(self, app, folder):
+        super().__init__(application=app, title="Terminal")
+        self.add_css_class("nebula-app")
+        self.set_default_size(860, 520)
+        saved = nc.load_settings()
+        self.scale = saved["term_zoom"]
+        self.theme = saved["term_theme"] if saved["term_theme"] in THEMES else "Nebula"
+        header = Gtk.HeaderBar()
+        header.pack_start(nc.button(nc.icon("tab-new-symbolic", 16), lambda: self.new_tab(self.current_folder()),
+                                    "New tab (Ctrl+Shift+T)"))
+        self.theme_button = nc.button(nc.icon("preferences-color-symbolic", 16), self.theme_menu, "Colours")
+        header.pack_end(self.theme_button)
+        header.pack_end(nc.button(nc.icon("edit-find-symbolic", 16), self.toggle_find, "Find (Ctrl+Shift+F)"))
+        header.pack_end(nc.button(nc.icon("window-new-symbolic", 16),
+                                  lambda: nc.spawn(["nebula-terminal", self.current_folder()]), "New window"))
+        self.set_titlebar(header)
+        self.book = Gtk.Notebook(scrollable=True, show_border=False)
+        self.find = Gtk.SearchEntry(placeholder_text="Find, then Enter for the previous match")
+        self.find.connect("search-changed", lambda *_: self.set_search())
+        self.find.connect("activate", lambda *_: self.terminal().search_find_previous())
+        self.find.connect("stop-search", lambda *_: self.toggle_find())
+        self.find_bar = Gtk.Revealer(child=self.find)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        body.append(self.find_bar)
+        body.append(self.book)
+        self.set_child(body)
+        keys = Gtk.EventControllerKey()
+        keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        keys.connect("key-pressed", self.on_key)
+        self.add_controller(keys)
+        self.new_tab(folder)
+
+    def terminal(self):
+        return self.book.get_nth_page(self.book.get_current_page())
+
+    def current_folder(self):
+        term = self.terminal()
+        uri = term.get_current_directory_uri() if term else None
+        return Gio.File.new_for_uri(uri).get_path() if uri else os.path.expanduser("~")
+
+    def new_tab(self, folder):
+        term = Vte.Terminal(hexpand=True, vexpand=True)
+        self.colour(term)
+        term.set_font(Pango.FontDescription("Monospace 11"))
+        term.set_font_scale(self.scale)
+        term.set_scrollback_lines(10000)
+        shell = os.environ.get("SHELL") or "/bin/bash"
+        term.spawn_async(Vte.PtyFlags.DEFAULT, folder, [shell], None, GLib.SpawnFlags.DEFAULT,
+                         None, None, -1, None, None)
+        term.connect("child-exited", lambda t, _s: self.close_tab(t))
+        nc.on_right_click(term, lambda x, y, t=term: nc.popup_menu(t, [
+            ("Copy", lambda: t.copy_clipboard_format(Vte.Format.TEXT)),
+            ("Paste", t.paste_clipboard)], x, y))
+        tab = Gtk.Box(spacing=6)
+        tab.append(nc.label("Terminal"))
+        tab.append(nc.button(nc.icon("window-close-symbolic", 12), lambda: self.close_tab(term), css="flat"))
+        index = self.book.append_page(term, tab)
+        self.book.set_current_page(index)
+        self.book.set_show_tabs(self.book.get_n_pages() > 1)
+        term.grab_focus()
+
+    def colour(self, term):
+        front, back = THEMES[self.theme]
+        term.set_colors(rgba(front), rgba(back), [rgba(c) for c in PALETTE])
+
+    def theme_menu(self):
+        def choose(name):
+            self.theme = name
+            nc.set_setting("term_theme", name)
+            for index in range(self.book.get_n_pages()):
+                self.colour(self.book.get_nth_page(index))
+        nc.popup_menu(self.theme_button, [(name, lambda n=name: choose(n)) for name in THEMES])
+
+    def toggle_find(self):
+        show = not self.find_bar.get_reveal_child()
+        self.find_bar.set_reveal_child(show)
+        (self.find if show else self.terminal()).grab_focus()
+
+    def set_search(self):
+        text = self.find.get_text()
+        term = self.terminal()
+        regex = None
+        if text:
+            regex = Vte.Regex.new_for_search(GLib.Regex.escape_string(text, -1), -1,
+                                             PCRE2_CASELESS | PCRE2_MULTILINE)
+        term.search_set_regex(regex, 0)
+        term.search_set_wrap_around(True)
+        if regex:
+            term.search_find_previous()
+
+    def close_tab(self, term):
+        index = self.book.page_num(term)
+        if index < 0:
+            return
+        self.book.remove_page(index)
+        if self.book.get_n_pages() == 0:
+            self.close()
+        else:
+            self.book.set_show_tabs(self.book.get_n_pages() > 1)
+
+    def zoom(self, factor):
+        self.scale = min(max(factor, 0.6), 2.5)
+        for index in range(self.book.get_n_pages()):
+            self.book.get_nth_page(index).set_font_scale(self.scale)
+        nc.set_setting("term_zoom", float(self.scale))
+
+    def on_key(self, _c, key, _code, state):
+        if not state & Gdk.ModifierType.CONTROL_MASK:
+            return False
+        term = self.terminal()
+        name = (Gdk.keyval_name(key) or "").lower()
+        if state & Gdk.ModifierType.SHIFT_MASK and name in ("c", "v", "t", "w", "f", "k"):
+            if name == "c":
+                term.copy_clipboard_format(Vte.Format.TEXT)
+            elif name == "v":
+                term.paste_clipboard()
+            elif name == "t":
+                self.new_tab(self.current_folder())
+            elif name == "f":
+                self.toggle_find()
+            elif name == "k":
+                term.reset(True, True)
+                term.feed_child(b"\x0c")
+            else:
+                self.close_tab(term)
+        elif name in ("plus", "equal"):
+            self.zoom(self.scale + 0.1)
+        elif name == "minus":
+            self.zoom(self.scale - 0.1)
+        elif name == "0":
+            self.zoom(1.0)
+        else:
+            return False
+        return True
+
+
+class App(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.nebulaos.Terminal", flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+
+    def do_command_line(self, line):
+        args = line.get_arguments()[1:]
+        folder = line.create_file_for_arg(args[0]).get_path() if args else None
+        if not folder or not os.path.isdir(folder):
+            folder = os.path.expanduser("~")
+        nc.apply_css(nc.BASE_CSS)
+        Window(self, folder).present()
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(App().run(sys.argv))

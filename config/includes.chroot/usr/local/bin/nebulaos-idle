@@ -1,0 +1,6 @@
+#!/bin/sh
+# Locks the screen after the number of minutes chosen in Settings (0 = never).
+pkill -x swayidle 2>/dev/null
+minutes=$(sed -n 's/.*"lock_minutes": *\([0-9][0-9]*\).*/\1/p' "${XDG_CONFIG_HOME:-$HOME/.config}/nebula/settings.json" 2>/dev/null)
+[ -n "$minutes" ] && [ "$minutes" -gt 0 ] || exit 0
+exec swayidle -w timeout "$((minutes * 60))" 'swaylock -f -c 110e24' before-sleep 'swaylock -f -c 110e24'

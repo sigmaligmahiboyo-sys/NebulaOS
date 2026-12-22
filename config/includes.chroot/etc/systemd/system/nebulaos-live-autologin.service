@@ -1,0 +1,12 @@
+[Unit]
+Description=NebulaOS live session automatic login
+ConditionKernelCommandLine=boot=live
+After=live-config.service
+Before=display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /usr/local/lib/nebulaos/live-autologin.sh
+
+[Install]
+WantedBy=graphical.target

@@ -1,0 +1,463 @@
+#!/usr/bin/env python3
+"""Nebula Settings: look, taskbar, window effects, sound, network and system."""
+
+import configparser
+import os
+import platform
+import shutil
+import subprocess
+import sys
+
+sys.path.insert(0, "/usr/local/lib/nebulaos")
+import nebula_common as nc  # noqa: E402
+from gi.repository import Gio, GLib, Gtk  # noqa: E402
+
+WAYFIRE_INI = os.path.join(nc.CONFIG_DIR, "wayfire.ini")
+WALLPAPER_DIRS = ("/usr/share/backgrounds", os.path.expanduser("~/Pictures"))
+ANIMATIONS = ["zoom", "fade", "fire", "none"]
+
+
+def read_wm():
+    ini = configparser.ConfigParser(interpolation=None, delimiters=("=",))
+    ini.optionxform = str
+    ini.read([WAYFIRE_INI if os.path.exists(WAYFIRE_INI) else "/etc/nebulaos/wayfire.ini"])
+    return ini
+
+
+def write_wm(ini):
+    os.makedirs(nc.CONFIG_DIR, exist_ok=True)
+    with open(WAYFIRE_INI + ".tmp", "w", encoding="utf-8") as fh:
+        ini.write(fh)
+    os.replace(WAYFIRE_INI + ".tmp", WAYFIRE_INI)
+
+
+def set_wm(section, key, value):
+    ini = read_wm()
+    if not ini.has_section(section):
+        ini.add_section(section)
+    ini.set(section, key, str(value))
+    write_wm(ini)
+
+
+def plugin_enabled(name):
+    return name in read_wm().get("core", "plugins", fallback="").split()
+
+
+def set_plugin(name, on):
+    plugins = [p for p in read_wm().get("core", "plugins", fallback="").split() if p != name]
+    if on:
+        plugins.append(name)
+    set_wm("core", "plugins", " ".join(plugins))
+
+
+class Settings(Gtk.ApplicationWindow):
+    def __init__(self, app, page):
+        super().__init__(application=app, title="Settings")
+        self.add_css_class("nebula-app")
+        self.set_default_size(880, 600)
+        self.set_titlebar(Gtk.HeaderBar())
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_UP_DOWN, hexpand=True)
+        sidebar = Gtk.StackSidebar(stack=self.stack)
+        sidebar.add_css_class("sidebar")
+        sidebar.set_size_request(180, -1)
+        for name, title, builder in (("look", "Appearance", self.page_look),
+                                     ("taskbar", "Taskbar and desktop", self.page_taskbar),
+                                     ("windows", "Windows and effects", self.page_windows),
+                                     ("display", "Display", self.page_display),
+                                     ("network", "Wi-Fi and network", self.page_network),
+                                     ("bluetooth", "Bluetooth", self.page_bluetooth),
+                                     ("sound", "Sound", self.page_sound),
+                                     ("personal", "Keyboard, time and users", self.page_personal),
+                                     ("power", "Power and lock", self.page_power),
+                                     ("about", "About", self.page_about)):
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+            for edge in ("top", "bottom", "start", "end"):
+                getattr(box, "set_margin_" + edge)(18)
+            box.append(nc.label(title, "title"))
+            builder(box)
+            self.stack.add_titled(Gtk.ScrolledWindow(child=box), name, title)
+        body = Gtk.Box()
+        body.append(sidebar)
+        body.append(self.stack)
+        self.set_child(body)
+        if self.stack.get_child_by_name(page):
+            self.stack.set_visible_child_name(page)
+
+    def row(self, box, title, widget):
+        line = Gtk.Box(spacing=12)
+        line.add_css_class("card")
+        name = nc.label(title)
+        name.set_hexpand(True)
+        line.append(name)
+        widget.set_valign(Gtk.Align.CENTER)
+        line.append(widget)
+        box.append(line)
+
+    def switch(self, box, title, active, on_change):
+        toggle = Gtk.Switch(active=active)
+        toggle.connect("notify::active", lambda s, _p: on_change(s.get_active()))
+        self.row(box, title, toggle)
+
+    def dropdown(self, box, title, options, current, on_change):
+        drop = Gtk.DropDown.new_from_strings(options)
+        if current in options:
+            drop.set_selected(options.index(current))
+        drop.connect("notify::selected", lambda d, _p: on_change(options[d.get_selected()]))
+        self.row(box, title, drop)
+
+    def page_look(self, box):
+        data = nc.load_settings()
+
+        def accent(name):
+            nc.set_setting("accent", name)
+            nc.apply_css(nc.BASE_CSS)
+        self.dropdown(box, "Accent colour", list(nc.ACCENTS), data["accent"], accent)
+        box.append(nc.label("Wallpaper (add your own pictures to the Pictures folder)", "dim"))
+        flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=4,
+                           min_children_per_line=2, halign=Gtk.Align.START, homogeneous=True)
+        found = []
+        for top in WALLPAPER_DIRS:
+            for folder, _dirs, files in os.walk(top):
+                found += [os.path.join(folder, f) for f in sorted(files)
+                          if f.lower().endswith((".png", ".jpg", ".jpeg"))]
+                if len(found) > 40:
+                    break
+        for path in found[:40]:
+            picture = Gtk.Picture.new_for_filename(path)
+            picture.set_content_fit(Gtk.ContentFit.COVER)
+            picture.set_size_request(150, 90)
+            picture.set_can_shrink(True)
+            picture.set_hexpand(False)
+            picture.set_halign(Gtk.Align.CENTER)
+            flow.append(nc.button(picture, lambda p=path: nc.set_setting("wallpaper", p), os.path.basename(path)))
+        box.append(flow)
+
+    def page_taskbar(self, box):
+        data = nc.load_settings()
+        self.switch(box, "Animations", data["animations"], lambda v: nc.set_setting("animations", v))
+        self.switch(box, "Desktop icons", data["desktop_icons"], lambda v: nc.set_setting("desktop_icons", v))
+        self.switch(box, "24-hour clock", data["clock_24h"], lambda v: nc.set_setting("clock_24h", v))
+        self.switch(box, "CPU and memory meter", data["show_stats"], lambda v: nc.set_setting("show_stats", v))
+        box.append(nc.label("Pinned apps", "title"))
+        self.pins = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.append(self.pins)
+        self.fill_pins()
+        apps = sorted((a for a in Gio.AppInfo.get_all() if a.should_show() and a.get_id()),
+                      key=lambda a: a.get_display_name().lower())
+        if apps:
+            drop = Gtk.DropDown.new_from_strings([a.get_display_name() for a in apps])
+            line = Gtk.Box(spacing=8)
+            line.append(drop)
+            line.append(nc.button("Pin this app", lambda: self.pin(apps[drop.get_selected()].get_id()[:-8]),
+                                  css="accent"))
+            box.append(line)
+
+    def pin(self, app_id):
+        pinned = nc.load_settings()["pinned"]
+        if app_id not in pinned:
+            nc.set_setting("pinned", pinned + [app_id])
+        self.fill_pins()
+
+    def change_pin(self, index, step):
+        pinned = nc.load_settings()["pinned"]
+        if step == 0:
+            del pinned[index]
+        elif 0 <= index + step < len(pinned):
+            pinned[index], pinned[index + step] = pinned[index + step], pinned[index]
+        nc.set_setting("pinned", pinned)
+        self.fill_pins()
+
+    def fill_pins(self):
+        nc.clear(self.pins)
+        for index, app_id in enumerate(nc.load_settings()["pinned"]):
+            info = nc.app_info(app_id)
+            buttons = Gtk.Box(spacing=4)
+            for symbol, step in (("go-up-symbolic", -1), ("go-down-symbolic", 1), ("window-close-symbolic", 0)):
+                buttons.append(nc.button(nc.icon(symbol, 14), lambda i=index, s=step: self.change_pin(i, s)))
+            self.row(self.pins, info.get_display_name() if info else app_id, buttons)
+
+    def page_windows(self, box):
+        ini = read_wm()
+        current = ini.get("animate", "open_animation", fallback="zoom")
+        gpu = nc.run(["nebulaos-gpu"], timeout=12) or "software"
+        styles = {"Rounded and light": "rounded", "Animated effects": "effects"}
+        chosen = nc.load_settings()["wm"]
+        self.dropdown(box, "Window style (log out to apply)", list(styles),
+                      next((k for k, v in styles.items() if v == chosen), "Rounded and light"),
+                      lambda k: nc.set_setting("wm", styles[k]))
+        note = ("3D acceleration found. Animated effects will work." if gpu == "hardware" else
+                "No 3D acceleration here, so the light style is always used.")
+        box.append(nc.label(note, "dim"))
+        box.append(nc.label("The settings below apply to Animated effects", "title"))
+
+        def animation(name):
+            ini_now = read_wm()
+            if not ini_now.has_section("animate"):
+                ini_now.add_section("animate")
+            ini_now.set("animate", "open_animation", name)
+            ini_now.set("animate", "close_animation", name)
+            write_wm(ini_now)
+        self.dropdown(box, "Open and close animation", ANIMATIONS, current, animation)
+        speeds = {"Fast": "160", "Normal": "260", "Slow": "500"}
+        now = ini.get("animate", "duration", fallback="260")
+        self.dropdown(box, "Animation speed", list(speeds),
+                      next((k for k, v in speeds.items() if v == now), "Normal"),
+                      lambda k: set_wm("animate", "duration", speeds[k]))
+        self.switch(box, "Wobbly windows", plugin_enabled("wobbly"), lambda v: set_plugin("wobbly", v))
+        self.switch(box, "Blur behind see-through windows (slower)", plugin_enabled("blur"),
+                    lambda v: set_plugin("blur", v))
+        box.append(nc.label("Shortcuts: Windows key = start menu, Windows+W = all windows, "
+                            "Windows+E = workspaces, Alt+Tab = switch, Windows+arrows = snap, "
+                            "Windows+Q = close", "dim"))
+
+    def page_display(self, box):
+        screens, current = {}, None
+        for line in nc.run(["wlr-randr"]).splitlines():
+            if line and not line[0].isspace():
+                current = line.split()[0]
+                screens[current] = []
+            elif current and " px" in line:
+                parts = line.split()
+                mode = parts[0]
+                if "x" in mode and mode not in screens[current]:
+                    screens[current].append(mode)
+                    if "current" in line:
+                        screens[current].insert(0, screens[current].pop())
+        if not screens:
+            box.append(nc.label("Screen settings are available inside the Nebula DE session.", "dim"))
+        for name, modes in screens.items():
+            common = ["1920x1080", "1600x900", "1366x768", "1280x720", "1024x768"]
+            options = modes[:14] + [m for m in common if m not in modes]
+            if not options:
+                continue
+
+            def apply(mode, output=name, known=modes):
+                flag = "--mode" if mode in known else "--custom-mode"
+                nc.spawn(["wlr-randr", "--output", output, flag, mode])
+            self.dropdown(box, "Resolution of " + name, options, options[0], apply)
+        box.append(nc.label("In a virtual machine, a lower resolution makes everything faster.", "dim"))
+
+    # ---- helpers for the device pages -----------------------------------
+    def fetch(self, work, show):
+        """Run slow commands off the screen thread, then show the result."""
+        def job():
+            result = work()
+            GLib.idle_add(lambda: show(result) and False)
+        nc.background(job)
+
+    def command(self, cmd, message, done=None, send=None):
+        message.set_text("Working...")
+
+        def work():
+            try:
+                out = subprocess.run(cmd, input=send, capture_output=True, text=True, timeout=90,
+                                     check=False, errors="replace")
+                if out.returncode == 0:
+                    return "Done"
+                return (out.stderr or out.stdout).strip().splitlines()[-1]
+            except (OSError, subprocess.SubprocessError, IndexError):
+                return "It did not work"
+
+        def show(text):
+            message.set_text(text)
+            if done:
+                done()
+        self.fetch(work, show)
+
+    def page_network(self, box):
+        message = nc.label("", "dim", chars=60)
+        found = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+
+        def scan():
+            message.set_text("Looking for networks...")
+
+            def show(out):
+                nc.clear(found)
+                seen = set()
+                for line in out.splitlines():
+                    parts = line.replace("\\:", "\0").split(":")
+                    if len(parts) < 4 or not parts[1] or parts[1] in seen:
+                        continue
+                    name = parts[1].replace("\0", ":")
+                    seen.add(parts[1])
+                    title = "%s   %s%%%s" % (name, parts[2], "   locked" if parts[3] else "")
+                    action = (nc.label("Connected", "dim") if parts[0] == "*" else
+                              nc.button("Connect", lambda n=name, locked=bool(parts[3]): connect(n, locked)))
+                    self.row(found, title, action)
+                message.set_text("%d Wi-Fi networks" % len(seen) if seen else
+                                 "No Wi-Fi here. A virtual machine uses a wired connection.")
+            self.fetch(lambda: nc.run(["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list"],
+                                      timeout=30), show)
+
+        def connect(name, locked):
+            if not locked:
+                self.command(["nmcli", "device", "wifi", "connect", name], message, scan)
+                return
+            entry = Gtk.PasswordEntry(show_peek_icon=True)
+            content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+            content.append(nc.label("Password for " + name))
+            content.append(entry)
+
+            def go():
+                password = entry.get_text()
+                window.destroy()
+                self.command(["nmcli", "--ask", "device", "wifi", "connect", name], message, scan, password + "\n")
+            content.append(nc.button("Connect", go, css="accent"))
+            entry.connect("activate", lambda *_: go())
+            window = nc.dialog(self, "Wi-Fi password", content)
+
+        self.row(box, "Wi-Fi networks", nc.button("Scan", scan, css="accent"))
+        box.append(message)
+        box.append(found)
+        status = nc.label("", "dim")
+        box.append(status)
+        self.fetch(lambda: nc.run(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "device"]),
+                   lambda out: status.set_text("\n".join(l.replace(":", "  -  ") for l in out.splitlines()
+                                                        if ":loopback:" not in l)))
+
+    def page_bluetooth(self, box):
+        message = nc.label("", "dim", chars=60)
+        found = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+
+        def refresh(scan=False):
+            message.set_text("Searching for 8 seconds..." if scan else "")
+
+            def work():
+                if scan:
+                    nc.run(["bluetoothctl", "--timeout", "8", "scan", "on"], timeout=15)
+                return nc.run(["bluetoothctl", "devices"])
+
+            def show(out):
+                nc.clear(found)
+                for line in out.splitlines():
+                    parts = line.split(" ", 2)
+                    if len(parts) == 3 and parts[0] == "Device":
+                        mac = parts[1]
+                        buttons = Gtk.Box(spacing=6)
+                        for text, verb in (("Pair", "pair"), ("Connect", "connect"), ("Forget", "remove")):
+                            buttons.append(nc.button(text, lambda v=verb, m=mac: self.command(
+                                ["bluetoothctl", v, m], message)))
+                        self.row(found, parts[2], buttons)
+                if not found.get_first_child():
+                    message.set_text("No Bluetooth devices found")
+                elif scan:
+                    message.set_text("Search finished")
+            self.fetch(work, show)
+
+        self.switch(box, "Bluetooth", "Powered: yes" in nc.run(["bluetoothctl", "show"], timeout=2),
+                    lambda v: self.command(["bluetoothctl", "power", "on" if v else "off"], message))
+        self.row(box, "Nearby devices", nc.button("Search", lambda: refresh(True), css="accent"))
+        box.append(message)
+        box.append(found)
+        refresh()
+
+    def page_sound(self, box):
+        for title, kind in (("Speakers", "sink"), ("Microphone", "source")):
+            names = [line.split("\t")[1] for line in nc.run(["pactl", "list", "short", kind + "s"]).splitlines()
+                     if "\t" in line and ".monitor" not in line]
+            if not names:
+                box.append(nc.label("No %s found" % title.lower(), "dim"))
+                continue
+            current = nc.run(["pactl", "get-default-" + kind])
+            drop = Gtk.DropDown.new_from_strings([n.split(".")[-1] + "  (" + n.split(".")[0] + ")" for n in names])
+            if current in names:
+                drop.set_selected(names.index(current))
+            drop.connect("notify::selected", lambda d, _p, k=kind, all_names=names:
+                         nc.spawn(["pactl", "set-default-" + k, all_names[d.get_selected()]]))
+            self.row(box, title, drop)
+            slider = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
+            slider.set_size_request(260, -1)
+            level = nc.run(["pactl", "get-%s-volume" % kind, "@DEFAULT_%s@" % kind.upper()])
+            slider.set_value(next((int(p[:-1]) for p in level.split() if p.endswith("%")), 50))
+            slider.connect("value-changed", lambda s, k=kind: nc.spawn(
+                ["pactl", "set-%s-volume" % k, "@DEFAULT_%s@" % k.upper(), "%d%%" % s.get_value()]))
+            self.row(box, title + " volume", slider)
+
+    def page_personal(self, box):
+        message = nc.label("", "dim", chars=60)
+        layouts = {"Same as installed": "", "English (US)": "us", "English (UK)": "gb", "German": "de",
+                   "French": "fr", "Spanish": "es", "Italian": "it", "Portuguese": "pt", "Dutch": "nl"}
+        chosen = nc.load_settings()["keyboard"]
+        self.dropdown(box, "Keyboard layout (log out to apply)", list(layouts),
+                      next((k for k, v in layouts.items() if v == chosen), "Same as installed"),
+                      lambda k: nc.set_setting("keyboard", layouts[k]))
+        zones = nc.run(["timedatectl", "list-timezones"]).splitlines()
+        if zones:
+            drop = Gtk.DropDown.new_from_strings(zones)
+            drop.set_enable_search(True)
+            drop.set_expression(Gtk.PropertyExpression.new(Gtk.StringObject, None, "string"))
+            current = nc.run(["timedatectl", "show", "-p", "Timezone", "--value"])
+            if current in zones:
+                drop.set_selected(zones.index(current))
+            drop.connect("notify::selected", lambda d, _p: self.command(
+                ["timedatectl", "set-timezone", zones[d.get_selected()]], message))
+            self.row(box, "Time zone", drop)
+
+        first = Gtk.PasswordEntry(placeholder_text="New password", show_peek_icon=True)
+        again = Gtk.PasswordEntry(placeholder_text="Type it again", show_peek_icon=True)
+
+        def change():
+            password = first.get_text()
+            if not password or password != again.get_text():
+                message.set_text("The two passwords are empty or do not match")
+                return
+            user = GLib.get_user_name()
+            first.set_text("")
+            again.set_text("")
+            self.command(["pkexec", "chpasswd"], message, send="%s:%s\n" % (user, password))
+        box.append(nc.label("Change your password", "title"))
+        box.append(first)
+        box.append(again)
+        box.append(nc.button("Change password", change, css="accent"))
+        self.row(box, "Printers", nc.button("Open printer page",
+                                            lambda: nc.spawn(["firefox-esr", "http://localhost:631"])))
+        box.append(message)
+
+    def page_power(self, box):
+        choices = {"Never": 0, "5 minutes": 5, "10 minutes": 10, "30 minutes": 30}
+        now = nc.load_settings()["lock_minutes"]
+
+        def lock_after(name):
+            nc.set_setting("lock_minutes", choices[name])
+            nc.spawn(["nebulaos-idle"])
+        self.dropdown(box, "Lock the screen when idle", list(choices),
+                      next((k for k, v in choices.items() if v == now), "Never"), lock_after)
+        modes = [m for m in ("power-saver", "balanced", "performance")
+                 if m in nc.run(["powerprofilesctl", "list"])]
+        if modes:
+            self.dropdown(box, "Power mode", modes, nc.run(["powerprofilesctl", "get"]),
+                          lambda m: nc.spawn(["powerprofilesctl", "set", m]))
+        for text, verb in (("Sleep", "suspend"), ("Restart", "reboot"), ("Shut down", "poweroff")):
+            self.row(box, text, nc.button(text, lambda v=verb: nc.spawn(["systemctl", v])))
+
+    def page_about(self, box):
+        memory = 0
+        try:
+            with open("/proc/meminfo", encoding="ascii") as fh:
+                memory = int(fh.readline().split()[1]) / 1048576
+        except (OSError, ValueError, IndexError):
+            pass
+        disk = shutil.disk_usage("/")
+        for title, value in (("System", "NebulaOS 1.1"), ("Desktop", "Nebula DE"),
+                             ("Kernel", platform.release()), ("Processors", str(os.cpu_count())),
+                             ("Memory", "%.1f GB" % memory),
+                             ("Disk free", "%.0f of %.0f GB" % (disk.free / 1e9, disk.total / 1e9))):
+            self.row(box, title, nc.label(value))
+
+
+class App(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.nebulaos.Settings", flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+
+    def do_command_line(self, line):
+        args = line.get_arguments()[1:]
+        nc.apply_css(nc.BASE_CSS)
+        old = self.props.active_window
+        if old:
+            old.destroy()
+        Settings(self, args[0] if args else "look").present()
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(App().run(sys.argv))

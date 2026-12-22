@@ -1,0 +1,352 @@
+"""Shared settings, theme and small widgets for the Nebula desktop and its apps."""
+
+import json
+import os
+import re
+import subprocess
+import tempfile
+import threading
+
+import gi
+
+gi.require_version("Gdk", "4.0")
+gi.require_version("Gtk", "4.0")
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
+
+CONFIG_DIR = os.path.join(GLib.get_user_config_dir(), "nebula")
+SETTINGS_FILE = os.path.join(CONFIG_DIR, "settings.json")
+DEFAULT_WALLPAPER = "/usr/share/backgrounds/nebulaos/nebula.png"
+
+DEFAULTS = {
+    "pinned": [
+        "firefox-esr", "org.nebulaos.Files", "org.nebulaos.Terminal",
+        "org.nebulaos.Store", "org.nebulaos.Settings",
+    ],
+    "wallpaper": DEFAULT_WALLPAPER,
+    "accent": "Violet",
+    "desktop_icons": True,
+    "clock_24h": True,
+    "show_stats": True,
+    "wm": "rounded",
+    "term_theme": "Nebula",
+    "term_zoom": 1.0,
+    "sort": "Name",
+    "animations": True,
+    "keyboard": "",
+    "lock_minutes": 0,
+}
+
+ACCENTS = {
+    "Violet": ("#7c3aed", "#22d3ee"),
+    "Ocean": ("#2563eb", "#2dd4bf"),
+    "Sunset": ("#e11d48", "#f59e0b"),
+    "Forest": ("#059669", "#a3e635"),
+    "Rose": ("#db2777", "#a78bfa"),
+}
+
+
+def load_settings():
+    data = dict(DEFAULTS)
+    try:
+        with open(SETTINGS_FILE, encoding="utf-8") as fh:
+            saved = json.load(fh)
+        for key, default in DEFAULTS.items():
+            if isinstance(saved.get(key), type(default)):
+                data[key] = saved[key]
+    except (OSError, ValueError, AttributeError):
+        pass
+    return data
+
+
+def save_settings(data):
+    os.makedirs(CONFIG_DIR, exist_ok=True)
+    handle, temp = tempfile.mkstemp(dir=CONFIG_DIR, suffix=".tmp")
+    with os.fdopen(handle, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=2)
+    os.replace(temp, SETTINGS_FILE)
+
+
+def set_setting(key, value):
+    data = load_settings()
+    data[key] = value
+    save_settings(data)
+
+
+BASE_CSS = """
+window.nebula-app { background: #141129; color: #eceaff; }
+window.nebula-app.csd { border-radius: 16px; }
+window.nebula-app.maximized { border-radius: 0; }
+window.nebula-app headerbar { background: #0e0c1e; color: #eceaff; border-bottom: 1px solid alpha(@A1, 0.55); box-shadow: none; }
+window.nebula-app windowcontrols { border-spacing: 2px; }
+window.nebula-app windowcontrols button { min-width: 0; min-height: 0; padding: 0 2px; margin: 0; background: transparent; }
+window.nebula-app windowcontrols button:hover { background: transparent; }
+window.nebula-app windowcontrols button image { min-width: 12px; min-height: 12px; padding: 4px; border-radius: 99px; background: rgba(255,255,255,0.09); -gtk-icon-size: 12px; }
+window.nebula-app windowcontrols button:hover image { background: alpha(@A1, 0.75); }
+window.nebula-app windowcontrols button.close:hover image { background: #e5486d; }
+window.nebula-app headerbar { min-height: 40px; }
+window.nebula-app .sidebar { background: #100d23; padding: 8px; }
+window.nebula-app button { border-radius: 11px; background: rgba(255,255,255,0.07); color: #eceaff; border: none; box-shadow: none; transition: background 160ms ease; }
+window.nebula-app button:hover { background: alpha(@A1, 0.40); }
+window.nebula-app button.flat { background: transparent; }
+window.nebula-app button.flat:hover { background: alpha(@A1, 0.35); }
+window.nebula-app button.accent { background: linear-gradient(120deg, @A1, @A2); color: #ffffff; font-weight: 700; }
+window.nebula-app entry { border-radius: 999px; background: rgba(255,255,255,0.08); color: #ffffff; }
+window.nebula-app list, window.nebula-app flowbox, window.nebula-app textview, window.nebula-app textview text { background: transparent; color: #eceaff; }
+window.nebula-app row { border-radius: 10px; padding: 4px 6px; }
+window.nebula-app row:selected, window.nebula-app flowboxchild:selected { background: alpha(@A1, 0.45); border-radius: 12px; }
+window.nebula-app .card { background: rgba(255,255,255,0.06); border: 1px solid alpha(@A1, 0.35); border-radius: 16px; padding: 12px; }
+window.nebula-app .title { font-size: 18px; font-weight: 800; }
+window.nebula-app .dim { color: #9d99c4; font-size: 12px; }
+window.nebula-app switch:checked { background: @A1; }
+window.nebula-app progressbar progress { background: linear-gradient(90deg, @A1, @A2); }
+"""
+
+
+def themed(css):
+    first, second = ACCENTS.get(load_settings()["accent"], ACCENTS["Violet"])
+    return css.replace("@A1", first).replace("@A2", second)
+
+
+_providers = {}
+
+
+def apply_css(css, key="app"):
+    display = Gdk.Display.get_default()
+    if key in _providers:
+        Gtk.StyleContext.remove_provider_for_display(display, _providers[key])
+    provider = Gtk.CssProvider()
+    moving = load_settings()["animations"]
+    if key == "app" and moving:
+        css += ("@keyframes nebula-in { from { opacity: 0; } to { opacity: 1; } }\n"
+                "window.nebula-app > box, window.nebula-app > notebook { animation: nebula-in 160ms ease-out; }\n")
+    provider.load_from_data(themed(css).encode())
+    Gtk.StyleContext.add_provider_for_display(display, provider, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+    _providers[key] = provider
+    settings = Gtk.Settings.get_default()
+    settings.set_property("gtk-application-prefer-dark-theme", True)
+    settings.set_property("gtk-enable-animations", moving)
+    settings.set_property("gtk-decoration-layout", ":minimize,maximize,close")
+    if os.path.isdir("/usr/share/icons/Papirus-Dark"):
+        settings.set_property("gtk-icon-theme-name", "Papirus-Dark")
+
+
+def run(cmd, timeout=4):
+    """Output of a command, or '' if it fails or is missing."""
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False,
+                             errors="replace")
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return out.stdout.strip() if out.returncode == 0 else ""
+
+
+def spawn(cmd):
+    try:
+        return subprocess.Popen(cmd, start_new_session=True)
+    except OSError:
+        return None
+
+
+def background(func, *args):
+    threading.Thread(target=func, args=args, daemon=True).start()
+
+
+def icon(name, size=22):
+    image = Gtk.Image.new_from_icon_name(name)
+    image.set_pixel_size(size)
+    return image
+
+
+def gicon_image(gicon, size=44, fallback="application-x-executable"):
+    image = Gtk.Image.new_from_gicon(gicon) if gicon else Gtk.Image.new_from_icon_name(fallback)
+    image.set_pixel_size(size)
+    return image
+
+
+def label(text="", css=None, xalign=0.0, chars=0):
+    lab = Gtk.Label(label=text, xalign=xalign)
+    if css:
+        lab.add_css_class(css)
+    if chars:
+        lab.set_max_width_chars(chars)
+        lab.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+    return lab
+
+
+def button(child, on_click, tooltip=None, css=None):
+    btn = Gtk.Button()
+    if isinstance(child, str):
+        btn.set_label(child)
+    else:
+        btn.set_child(child)
+    if tooltip:
+        btn.set_tooltip_text(tooltip)
+    if css:
+        btn.add_css_class(css)
+    btn.connect("clicked", lambda *_: on_click())
+    return btn
+
+
+def clear(box):
+    while (child := box.get_first_child()) is not None:
+        box.remove(child)
+
+
+def app_info(app_id):
+    """The installed application with this id, or None."""
+    for candidate in (app_id, app_id.lower()):
+        try:
+            info = Gio.DesktopAppInfo.new(candidate + ".desktop")
+        except TypeError:
+            info = None
+        if info:
+            return info
+    return None
+
+
+def launch_info(info):
+    try:
+        info.launch([], None)
+    except GLib.Error:
+        pass
+
+
+def popup_menu(widget, items, x=None, y=None):
+    """A small right-click menu. items is a list of (text, callback)."""
+    pop = Gtk.Popover()
+    pop.set_parent(widget)
+    pop.set_has_arrow(False)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+    for text, func in items:
+        def chosen(f=func):
+            pop.popdown()
+            f()
+        btn = button(label(text), chosen, css="flat")
+        box.append(btn)
+    pop.set_child(box)
+    if x is not None:
+        rect = Gdk.Rectangle()
+        rect.x, rect.y, rect.width, rect.height = int(x), int(y), 1, 1
+        pop.set_pointing_to(rect)
+    pop.connect("closed", lambda p: GLib.idle_add(p.unparent))
+    pop.popup()
+    return pop
+
+
+def on_right_click(widget, func):
+    gesture = Gtk.GestureClick(button=3)
+
+    def pressed(g, _n, x, y):
+        g.set_state(Gtk.EventSequenceState.CLAIMED)
+        func(x, y)
+
+    gesture.connect("pressed", pressed)
+    widget.add_controller(gesture)
+
+
+def ask(parent, title, body, on_yes, default=None):
+    """Confirm dialog; with default text it asks for a name and passes it to on_yes."""
+    win = Gtk.Window(modal=True, title=title, resizable=False)
+    win.add_css_class("nebula-app")
+    if isinstance(parent, Gtk.Window):
+        win.set_transient_for(parent)
+    else:
+        win.set_application(parent)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+    for side in ("top", "bottom", "start", "end"):
+        getattr(box, "set_margin_" + side)(18)
+    text = label(body, chars=48)
+    text.set_wrap(True)
+    box.append(text)
+    entry = None
+    if default is not None:
+        entry = Gtk.Entry(text=default)
+        box.append(entry)
+
+    def accept():
+        value = entry.get_text().strip() if entry else None
+        if entry and not valid_name(value):
+            return
+        win.destroy()
+        if entry:
+            on_yes(value)
+        else:
+            on_yes()
+
+    row = Gtk.Box(spacing=8, halign=Gtk.Align.END)
+    row.append(button("Cancel", win.destroy))
+    row.append(button("OK", accept, css="accent"))
+    box.append(row)
+    if entry:
+        entry.connect("activate", lambda *_: accept())
+    win.set_child(box)
+    win.present()
+
+
+def valid_name(name):
+    return bool(name) and "/" not in name and name not in (".", "..") and len(name.encode()) < 255
+
+
+def free_path(folder, name):
+    """A path in folder that does not exist yet, so nothing is ever overwritten."""
+    stem, ext = os.path.splitext(name)
+    path = os.path.join(folder, name)
+    number = 2
+    while os.path.lexists(path):
+        path = os.path.join(folder, "%s (%d)%s" % (stem, number, ext))
+        number += 1
+    return path
+
+
+def trash(path):
+    try:
+        Gio.File.new_for_path(path).trash(None)
+        return ""
+    except GLib.Error as err:
+        return err.message
+
+
+def file_gicon(path):
+    if os.path.isdir(path):
+        return Gio.ThemedIcon.new("folder")
+    content_type, _ = Gio.content_type_guess(path, None)
+    return Gio.content_type_get_icon(content_type)
+
+
+def open_path(path):
+    """Open a file or folder with the right application."""
+    if os.path.isdir(path):
+        spawn(["nebula-files", path])
+    elif path.endswith(".desktop"):
+        try:
+            info = Gio.DesktopAppInfo.new_from_filename(path)
+        except TypeError:
+            info = None
+        if info:
+            launch_info(info)
+    else:
+        spawn(["xdg-open", path])
+
+
+LIGHT = os.environ.get("NEBULA_LIGHT") == "1"
+
+
+def human_size(size):
+    for unit in ("bytes", "KB", "MB", "GB"):
+        if size < 1024 or unit == "GB":
+            return ("%d %s" if unit == "bytes" else "%.1f %s") % (size, unit)
+        size /= 1024
+
+
+def dialog(parent, title, child):
+    """A small themed window on top of parent."""
+    win = Gtk.Window(modal=True, title=title, transient_for=parent, resizable=False)
+    win.add_css_class("nebula-app")
+    for side in ("top", "bottom", "start", "end"):
+        getattr(child, "set_margin_" + side)(18)
+    win.set_child(child)
+    win.present()
+    return win
+
+
+PACKAGE_RE = re.compile(r"^[a-z0-9][a-z0-9+.-]+$")
