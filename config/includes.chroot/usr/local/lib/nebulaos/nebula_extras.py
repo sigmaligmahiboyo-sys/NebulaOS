@@ -19,10 +19,13 @@ VIBES = {
     "Ember": (((0.90, 0.25, 0.15), (0.95, 0.60, 0.10), (0.60, 0.05, 0.30)), "Sunset", "Nebula"),
     "Cotton candy": (((0.95, 0.40, 0.70), (0.55, 0.60, 1.00), (0.70, 0.35, 0.90)), "Rose", "Midnight"),
     "Deep sea": (((0.05, 0.30, 0.75), (0.05, 0.75, 0.70), (0.20, 0.15, 0.55)), "Ocean", "Midnight"),
+    "Golden hour": (((0.95, 0.70, 0.15), (0.85, 0.40, 0.10), (0.45, 0.20, 0.45)), "Gold", "Nebula"),
+    "Synthwave": (((1.00, 0.10, 0.65), (0.05, 0.85, 0.95), (0.45, 0.05, 0.75)), "Neon", "Midnight"),
+    "Mint": (((0.30, 0.90, 0.70), (0.10, 0.65, 0.65), (0.60, 0.95, 0.85)), "Mint", "Matrix"),
 }
 
 
-def make_sky(colours, seed=None, width=1920, height=1080):
+def make_sky(colours, seed=None, width=1920, height=1080, out=None):
     """Paint a one-of-a-kind space wallpaper and return where it was saved."""
     seed = random.randrange(1_000_000) if seed is None else seed
     rng = random.Random(seed)
@@ -80,8 +83,8 @@ def make_sky(colours, seed=None, width=1920, height=1080):
     cr.restore()
     cr.stroke()
 
-    os.makedirs(SKIES, exist_ok=True)
-    path = os.path.join(SKIES, "sky-%06d.png" % seed)
+    path = out or os.path.join(SKIES, "sky-%06d.png" % seed)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     surface.write_to_png(path)
     return path
 
@@ -145,16 +148,26 @@ def shortcut(text):
 
 
 # ---- Nova, the taskbar companion ----
-def nova_face(cpu, music, quiet_ticks, tick):
+# pet name: (busy, music, asleep, working, happy, wink)
+PETS = {
+    "Nova": ("(>_<)", "(^o^)", "(-.-)zZ", "(o_o)", "(^-^)", "(^.~)"),
+    "Cat": ("(=>.<=)", "(=^o^=)", "(=-.-=)zZ", "(=o.o=)", "(=^.^=)", "(=^.~=)"),
+    "Robot": ("[x_x]", "[^o^]", "[-_-]zZ", "[o_o]", "[^_^]", "[^_~]"),
+    "Ghost": ("~(>o<)~", "~(^o^)~", "~(-.-)~zZ", "~(o.o)~", "~(^.^)~", "~(^.~)~"),
+}
+
+
+def nova_face(cpu, music, quiet_ticks, tick, kind="Nova"):
+    busy, song, asleep, working, happy, wink = PETS.get(kind, PETS["Nova"])
     if cpu > 0.85:
-        return "(>_<)", "Phew, your computer is working really hard!"
+        return busy, "Phew, your computer is working really hard!"
     if music:
-        return ("\u266a(^o^)" if tick % 2 else "(^o^)\u266a"), "I love this song!"
+        return ("\u266a" + song if tick % 2 else song + "\u266a"), "I love this song!"
     if quiet_ticks > 30:
-        return "(-.-)zZ", "Nova is napping. All is quiet."
+        return asleep, kind + " is napping. All is quiet."
     if cpu > 0.45:
-        return "(o_o)", "Something is busy..."
-    return ("(^-^)" if tick % 11 else "(^.~)"), "Hi! I'm Nova. Click me for a tip."
+        return working, "Something is busy..."
+    return (happy if tick % 11 else wink), "Hi! I'm " + kind + ". Click me for a tip."
 
 
 TIPS = ("Type a sum like 12*7 in the start menu.", "Right-click an app to put it in a folder.",

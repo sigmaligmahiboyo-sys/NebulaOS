@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""Star Catcher: steer the little ship, catch stars, dodge rocks."""
+import json
+import math
+import os
+import random
+import sys
+
+sys.path.insert(0, "/usr/local/lib/nebulaos")
+import gi  # noqa: E402
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+
+import nebula_common as nc  # noqa: E402
+
+WIDTH, HEIGHT = 640, 480
+BEST = os.path.join(nc.CONFIG_DIR, "stars-best.json")
+
+
+def load_best():
+    try:
+        with open(BEST, encoding="utf-8") as fh:
+            return int(json.load(fh))
+    except (OSError, ValueError, TypeError):
+        return 0
+
+
+class Game:
+    def __init__(self):
+        self.best = load_best()
+        self.reset()
+        self.state = "ready"
+
+    def reset(self):
+        self.x = WIDTH / 2
+        self.direction = 0
+        self.things = []
+        self.score = 0
+        self.lives = 3
+        self.ticks = 0
+        self.state = "playing"
+
+    def step(self):
+        if self.state != "playing":
+            return
+        self.ticks += 1
+        self.x = max(24, min(WIDTH - 24, self.x + self.direction * 8))
+        speed = 3 + min(6, self.score / 15)
+        if self.ticks % max(12, 34 - self.score // 4) == 0:
+            kind = "rock" if random.random() < 0.3 else "star"
+            self.things.append([random.uniform(20, WIDTH - 20), -20, kind])
+        for thing in self.things[:]:
+            thing[1] += speed
+            if abs(thing[0] - self.x) < 30 and abs(thing[1] - (HEIGHT - 40)) < 26:
+                self.things.remove(thing)
+                if thing[2] == "star":
+                    self.score += 1
+                else:
+                    self.lives -= 1
+            elif thing[1] > HEIGHT + 20:
+                self.things.remove(thing)
+        if self.lives <= 0:
+            self.state = "over"
+            if self.score > self.best:
+                self.best = self.score
+                os.makedirs(nc.CONFIG_DIR, exist_ok=True)
+                with open(BEST, "w", encoding="utf-8") as fh:
+                    json.dump(self.best, fh)
+
+
+class Stars(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.nebulaos.Stars")
+        self.game = Game()
+        rng = random.Random(7)
+        self.background = [(rng.uniform(0, WIDTH), rng.uniform(0, HEIGHT), rng.uniform(0.5, 1.6))
+                           for _ in range(90)]
+
+    def do_activate(self):
+        if self.get_active_window():
+            self.get_active_window().present()
+            return
+        window = Gtk.ApplicationWindow(application=self, title="Star Catcher")
+        area = Gtk.DrawingArea(content_width=WIDTH, content_height=HEIGHT, hexpand=True, vexpand=True)
+        area.set_draw_func(self.draw)
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", self.key_down)
+        keys.connect("key-released", self.key_up)
+        window.add_controller(keys)
+        motion = Gtk.EventControllerMotion()
+        motion.connect("motion", self.mouse, area)
+        area.add_controller(motion)
+        click = Gtk.GestureClick()
+        click.connect("pressed", lambda *_a: self.start())
+        area.add_controller(click)
+        window.set_child(area)
+        GLib.timeout_add(25, self.tick, area)
+        window.present()
+
+    def start(self):
+        if self.game.state != "playing":
+            self.game.reset()
+
+    def mouse(self, _controller, x, _y, area):
+        scale, left, _top = self.fit(area.get_width(), area.get_height())
+        if self.game.state == "playing":
+            self.game.x = max(24, min(WIDTH - 24, (x - left) / scale))
+
+    def key_down(self, _controller, key, *_args):
+        if key in (Gdk.KEY_Left, Gdk.KEY_a):
+            self.game.direction = -1
+        elif key in (Gdk.KEY_Right, Gdk.KEY_d):
+            self.game.direction = 1
+        elif key in (Gdk.KEY_space, Gdk.KEY_Return):
+            self.start()
+        return True
+
+    def key_up(self, _controller, key, *_args):
+        if key in (Gdk.KEY_Left, Gdk.KEY_a, Gdk.KEY_Right, Gdk.KEY_d):
+            self.game.direction = 0
+
+    def tick(self, area):
+        self.game.step()
+        area.queue_draw()
+        return True
+
+    @staticmethod
+    def fit(width, height):
+        scale = max(0.1, min(width / WIDTH, height / HEIGHT))
+        return scale, (width - WIDTH * scale) / 2, (height - HEIGHT * scale) / 2
+
+    def draw(self, _area, cr, width, height):
+        scale, left, top = self.fit(width, height)
+        cr.set_source_rgb(0.04, 0.03, 0.10)
+        cr.paint()
+        cr.translate(left, top)
+        cr.scale(scale, scale)
+        cr.rectangle(0, 0, WIDTH, HEIGHT)
+        cr.clip()
+        game = self.game
+        for x, y, size in self.background:
+            cr.set_source_rgba(1, 1, 1, 0.35)
+            cr.arc(x, (y + game.ticks * size) % HEIGHT, size, 0, math.tau)
+            cr.fill()
+        for x, y, kind in game.things:
+            if kind == "star":
+                cr.set_source_rgb(1.0, 0.85, 0.3)
+                for point in range(10):
+                    radius = 14 if point % 2 == 0 else 6
+                    angle = point * math.pi / 5 - math.pi / 2
+                    cr.line_to(x + radius * math.cos(angle), y + radius * math.sin(angle))
+                cr.close_path()
+            else:
+                cr.set_source_rgb(0.55, 0.45, 0.55)
+                cr.arc(x, y, 14, 0, math.tau)
+            cr.fill()
+        ship = HEIGHT - 40
+        cr.set_source_rgb(0.13, 0.83, 0.93)
+        cr.move_to(game.x, ship - 22)
+        cr.line_to(game.x + 22, ship + 16)
+        cr.line_to(game.x, ship + 6)
+        cr.line_to(game.x - 22, ship + 16)
+        cr.close_path()
+        cr.fill()
+        self.text(cr, "Stars %d    Best %d    Lives %d" % (game.score, game.best, game.lives), 18, 26)
+        if game.state != "playing":
+            title = "Star Catcher" if game.state == "ready" else "Game over"
+            self.text(cr, title, 40, HEIGHT / 2 - 20)
+            self.text(cr, "Press Space or click to play. Move with the mouse or arrow keys.", 16, HEIGHT / 2 + 18)
+
+    @staticmethod
+    def text(cr, words, size, y):
+        cr.set_source_rgb(0.93, 0.92, 1.0)
+        cr.set_font_size(size)
+        cr.move_to(WIDTH / 2 - cr.text_extents(words).width / 2, y)
+        cr.show_text(words)
+
+
+if __name__ == "__main__":
+    sys.exit(Stars().run(sys.argv))

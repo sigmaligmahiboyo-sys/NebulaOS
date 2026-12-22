@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Applies the look picked in the installer, once, and keeps window buttons right."""
+import json
+import os
+import subprocess
+import sys
+
+sys.path.insert(0, "/usr/local/lib/nebulaos")
+import nebula_common as nc  # noqa: E402
+
+CHOSEN = os.environ.get("NEBULA_CHOSEN", "/etc/nebulaos/chosen.json")
+FAILED = "/var/lib/nebulaos/extras-failed"
+
+
+def first_login():
+    marker = os.path.join(nc.CONFIG_DIR, "firstrun-done")
+    if os.path.exists(marker) or os.path.exists(nc.SETTINGS_FILE):
+        return
+    try:
+        with open(CHOSEN, encoding="utf-8") as fh:
+            chosen = json.load(fh)
+    except (OSError, ValueError):
+        return
+    data = nc.load_settings()
+    data.update({k: v for k, v in chosen.get("settings", {}).items() if k in data})
+    nc.save_settings(data)
+    if chosen.get("vibe"):
+        import nebula_extras as extras
+        if chosen["vibe"] in extras.VIBES:
+            extras.use_vibe(chosen["vibe"])
+    with open(marker, "w", encoding="utf-8") as fh:
+        fh.write("done\n")
+
+
+def in_session():
+    layout = "close,minimize,maximize:" if nc.load_settings()["buttons_left"] else ":minimize,maximize,close"
+    subprocess.run(["gsettings", "set", "org.gnome.desktop.wm.preferences", "button-layout", layout])
+    told = os.path.join(nc.CONFIG_DIR, "extras-told")
+    if os.path.exists(FAILED) and not os.path.exists(told):
+        with open(FAILED, encoding="utf-8") as fh:
+            names = fh.read().strip()
+        subprocess.run(["sleep", "8"])
+        subprocess.run(["notify-send", "Some extras did not install",
+                        names + ". You can get them from the App Store."])
+        os.makedirs(nc.CONFIG_DIR, exist_ok=True)
+        with open(told, "w", encoding="utf-8") as fh:
+            fh.write("done\n")
+
+
+if __name__ == "__main__":
+    in_session() if "--session" in sys.argv else first_login()

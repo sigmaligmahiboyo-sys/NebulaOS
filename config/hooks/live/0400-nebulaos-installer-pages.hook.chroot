@@ -3,7 +3,7 @@
 # installer, turns on the live-session auto login and the login manager.
 set -e
 
-chmod +x /usr/local/lib/nebulaos/*.sh /usr/local/lib/nebulaos/*.py /usr/local/bin/nebulaos-* 2>/dev/null || true
+chmod +x /usr/local/lib/nebulaos/*.sh /usr/local/lib/nebulaos/*.py /usr/local/bin/nebulaos-* /usr/local/bin/nebula-* 2>/dev/null || true
 
 if [ -f /usr/local/lib/nebulaos/configure-calamares.py ]; then
   python3 /usr/local/lib/nebulaos/configure-calamares.py || echo "WARNING: could not add the extra apps page to the installer"

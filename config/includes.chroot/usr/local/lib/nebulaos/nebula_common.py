@@ -29,6 +29,7 @@ DEFAULTS = {
     "clock_24h": True,
     "show_stats": True,
     "wm": "rounded",
+    "pet_kind": "Nova",
     "term_theme": "Nebula",
     "term_zoom": 1.0,
     "sort": "Name",
@@ -57,6 +58,9 @@ ACCENTS = {
     "Sunset": ("#e11d48", "#f59e0b"),
     "Forest": ("#059669", "#a3e635"),
     "Rose": ("#db2777", "#a78bfa"),
+    "Gold": ("#b45309", "#fbbf24"),
+    "Neon": ("#c026d3", "#06b6d4"),
+    "Mint": ("#0d9488", "#6ee7b7"),
 }
 
 

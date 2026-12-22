@@ -4,3 +4,14 @@ button-layout=':minimize,maximize,close'
 [org.gnome.desktop.interface]
 color-scheme='prefer-dark'
 icon-theme='Papirus-Dark'
+
+# Wallpaper for the extra desktops (ignored when they are not installed)
+[org.gnome.desktop.background]
+picture-uri='file:///usr/share/backgrounds/nebulaos/nebula.png'
+picture-uri-dark='file:///usr/share/backgrounds/nebulaos/nebula.png'
+
+[org.cinnamon.desktop.background]
+picture-uri='file:///usr/share/backgrounds/nebulaos/nebula.png'
+
+[org.mate.background]
+picture-filename='/usr/share/backgrounds/nebulaos/nebula.png'

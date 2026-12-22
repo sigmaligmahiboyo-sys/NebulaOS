@@ -34,6 +34,9 @@ if [ -n "$choice" ]; then
   export XKB_DEFAULT_LAYOUT="$choice" XKB_DEFAULT_VARIANT=""
 fi
 
+# The look picked in the installer (first login only)
+/usr/local/bin/nebulaos-firstrun || true
+
 mode=rounded
 if grep -qs '"wm": *"effects"' "$config/settings.json"; then
   mode=effects

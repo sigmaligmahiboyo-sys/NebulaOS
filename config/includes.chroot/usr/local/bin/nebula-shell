@@ -357,7 +357,7 @@ class Shell(Gtk.Application):
         new = nc.load_settings()
         if new != self.settings:
             old, self.settings = self.settings, new
-            if any(old[k] != new[k] for k in ("bar_position", "bar_size", "bar_glass", "start_text", "pet")):
+            if any(old[k] != new[k] for k in ("bar_position", "bar_size", "bar_glass", "start_text", "pet", "pet_kind")):
                 self.rebuild_bar()
             self.apply_theme()
             self.apply_wallpaper()
@@ -381,14 +381,14 @@ class Shell(Gtk.Application):
         self.ticks = getattr(self, "ticks", 0) + 1
         self.quiet = getattr(self, "quiet", 0) + 1 if cpu < 0.06 else 0
         music = self.media_label.get_text() != "Music"
-        face, mood = extras.nova_face(cpu, music, self.quiet, self.ticks)
+        face, mood = extras.nova_face(cpu, music, self.quiet, self.ticks, nc.load_settings()["pet_kind"])
         self.pet.set_label(face)
         self.pet.set_tooltip_text(mood)
 
     def pet_clicked(self):
         self.quiet = 0
         self.tip = (getattr(self, "tip", -1) + 1) % len(extras.TIPS)
-        spawn(["notify-send", "Nova says", extras.TIPS[self.tip]])
+        spawn(["notify-send", nc.load_settings()["pet_kind"] + " says", extras.TIPS[self.tip]])
         self.bounce(self.pet)
 
     # ---- desktop widgets ----------------------------------------------------
