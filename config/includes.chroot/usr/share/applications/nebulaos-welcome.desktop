@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Welcome to NebulaOS
-Comment=Install NebulaOS, get online and check your hardware
-Exec=/usr/local/bin/nebulaos-welcome --force
-Icon=start-here
-Terminal=false
-Categories=System;

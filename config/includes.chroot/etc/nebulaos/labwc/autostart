@@ -1,5 +1,0 @@
-dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP >/dev/null 2>&1 &
-/usr/local/bin/nebulaos-shell-loop >/dev/null 2>&1 &
-mako -c /etc/nebulaos/mako.conf >/dev/null 2>&1 &
-"$(ls /usr/lib/*/libexec/polkit-kde-authentication-agent-1 | head -n 1)" >/dev/null 2>&1 &
-nebulaos-welcome >/dev/null 2>&1 &
