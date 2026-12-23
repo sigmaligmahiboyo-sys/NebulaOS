@@ -364,6 +364,14 @@ class Shell(DeskMixin, Gtk.Application):
             css = css.replace("transition: background 180ms ease, padding 180ms ease;", "transition: background 100ms ease;")
         if nc.load_settings()["animations"]:
             css += LIGHT_ANIMATION_CSS if nc.LIGHT else ANIMATION_CSS
+        conf = nc.load_settings()
+        font = conf["font_name"] if conf["font_name"] in nc.FONTS else "Noto Sans"
+        solid = min(max(conf["bar_opacity"], 30), 100) / 100
+        css += ('\n.nebula { font-family: "%s"; }\n'
+                ".bar { border-radius: %dpx; background: rgba(17, 14, 36, %.2f); }\n"
+                ".bar.glass { background: rgba(17, 14, 36, %.2f); }\n"
+                ".bar.docked { border-radius: 0; }\n"
+                % (font, min(max(conf["bar_radius"], 0), 30), solid, min(solid, 0.62)))
         nc.apply_css(css, "shell")
         nc.apply_css(nc.BASE_CSS, "app")
 
@@ -390,7 +398,8 @@ class Shell(DeskMixin, Gtk.Application):
         if new != self.settings:
             old, self.settings = self.settings, new
             if any(old[k] != new[k] for k in ("bar_position", "bar_size", "bar_glass", "start_text", "pet", "pet_kind",
-                                              "bar_layout", "bar_autohide", "clock_date", "clock_24h")):
+                                              "bar_layout", "bar_autohide", "clock_date", "clock_24h",
+                                              "bar_gap", "bar_icon", "bar_labels", "icon_theme")):
                 self.rebuild_bar()
             self.apply_theme()
             self.apply_wallpaper()
@@ -464,17 +473,125 @@ class Shell(DeskMixin, Gtk.Application):
 
     def fill_pinned(self):
         nc.clear(self.pinned_box)
+        self.pin_buttons = {}
         for app_id in self.settings["pinned"]:
             info = nc.app_info(app_id)
             if not info:
                 continue
-            btn = button(nc.gicon_image(info.get_icon(), 28), lambda i=info: self.open_app(i),
-                         info.get_display_name())
-            btn.connect("clicked", self.bounce)
-            nc.on_right_click(btn, lambda x, y, w=btn, a=app_id: nc.popup_menu(
-                w, [("Unpin from taskbar", lambda: self.unpin(a)),
-                    ("Taskbar settings", lambda: self.launch(["nebula-settings", "taskbar"]))]))
+            btn = button(self.app_face(info, app_id), lambda: None, info.get_display_name())
+            btn.connect("clicked", self.click_app, app_id)
+            self.add_app_menu(btn, app_id)
             self.pinned_box.append(btn)
+            self.pin_buttons[app_id.lower()] = (btn, info, app_id)
+        if self.tasks_state and getattr(self, "task_box", None):
+            GLib.idle_add(self.draw_tasks)
+
+    def app_face(self, info, app_id, names=False):
+        size = min(max(self.settings["bar_icon"], 18), 44)
+        image = nc.gicon_image(info.get_icon(), size) if info else self.app_icon(app_id)
+        image.set_pixel_size(size)
+        if not names or self.vertical:
+            return image
+        face = Gtk.Box(spacing=6)
+        face.append(image)
+        face.append(label(info.get_display_name() if info else app_id, chars=14))
+        return face
+
+    def add_app_menu(self, btn, app_id):
+        nc.on_right_click(btn, lambda x, y: nc.popup_menu(btn, self.app_menu(app_id)))
+        middle = Gtk.GestureClick(button=2)
+        middle.connect("pressed", lambda *_: self.close_app(app_id))
+        btn.add_controller(middle)
+
+    def app_menu(self, app_id):
+        info = nc.app_info(app_id)
+        items = []
+        if info:
+            items.append(("New window", lambda: self.open_app(info)))
+        if self.app_windows(app_id):
+            items.append(("Close", lambda: self.close_app(app_id)))
+        if app_id.lower() in self.pin_buttons:
+            items.append(("Unpin from taskbar", lambda: self.unpin(app_id)))
+        elif info:
+            items.append(("Pin to taskbar", lambda: self.pin(app_id)))
+        items.append(("Taskbar settings", lambda: self.launch(["nebula-settings", "taskbar"])))
+        return items
+
+    def window_ids(self):
+        """Matches the name a window reports to the application it belongs to."""
+        ids = {}
+        for info in Gio.AppInfo.get_all():
+            app_id = (info.get_id() or "")[:-8]
+            if not app_id:
+                continue
+            wm_class = info.get_startup_wm_class() if hasattr(info, "get_startup_wm_class") else None
+            if wm_class:
+                ids.setdefault(wm_class.lower(), app_id)
+            ids[app_id.lower()] = app_id
+        return ids
+
+    def app_windows(self, app_id):
+        return getattr(self, "groups", {}).get(app_id.lower(), (app_id, []))[1]
+
+    def close_app(self, app_id):
+        for window_id, title in self.app_windows(app_id):
+            spawn(["wlrctl", "toplevel", "close", "app_id:" + window_id, "title:" + title])
+
+    def click_app(self, btn, app_id):
+        """One icon per app: open it, show or hide its window, or list its windows."""
+        windows = self.app_windows(app_id)
+        info = nc.app_info(app_id)
+        if not windows:
+            if info:
+                self.bounce(btn)
+                self.open_app(info)
+        elif len(windows) == 1:
+            self.click_task(*windows[0])
+        else:
+            items = [((title or app_id)[:40], lambda a=a, t=title: self.click_task(a, t)) for a, title in windows]
+            if info:
+                items.append(("New window", lambda: self.open_app(info)))
+            nc.popup_menu(btn, items)
+
+    def mark_task(self, btn, windows, focused):
+        for css in ("task", "focused"):
+            btn.remove_css_class(css)
+        if windows:
+            btn.add_css_class("task")
+            if focused in ["%s: %s" % w for w in windows]:
+                btn.add_css_class("focused")
+
+    def draw_tasks(self, before=None):
+        if not self.tasks_state:
+            return False
+        windows, focused = self.tasks_state
+        ids = self.window_ids()
+        self.groups = {}
+        for window_id, title in windows:
+            app_id = ids.get(window_id.lower(), window_id)
+            self.groups.setdefault(app_id.lower(), (app_id, []))[1].append((window_id, title))
+        names = self.settings["bar_labels"]
+        hidden = dict(nc.bar_layout(self.settings)).get("pinned") == "Hidden"
+        pinned = {} if hidden else self.pin_buttons
+        for key, (btn, info, app_id) in pinned.items():
+            mine = self.app_windows(app_id)
+            if names:
+                btn.set_child(self.app_face(info, app_id, bool(mine)))
+            self.mark_task(btn, mine, focused)
+        while (child := self.task_box.get_first_child()) is not None:
+            self.task_box.remove(child)
+        others = [group for key, group in self.groups.items() if key not in pinned]
+        for app_id, mine in others[:8]:
+            info = nc.app_info(app_id)
+            btn = button(self.app_face(info, app_id, names), lambda: None,
+                         mine[0][1] if len(mine) == 1 else "%d windows" % len(mine))
+            btn.connect("clicked", self.click_app, app_id)
+            self.add_app_menu(btn, app_id)
+            self.mark_task(btn, mine, focused)
+            if before is not None and app_id.lower() not in before:
+                btn.add_css_class("fresh")
+            self.task_box.append(btn)
+        return False
 
     def bounce(self, widget):
         widget.remove_css_class("bounce")
@@ -533,6 +650,11 @@ class Shell(DeskMixin, Gtk.Application):
         for other in (self.menu, self.quick, self.monitor, self.music):
             if other is not popup:
                 other.hide()
+        if popup is self.menu:
+            zone = dict(nc.bar_layout(nc.load_settings())).get("start", "Start")
+            popup.align = {"Middle": Gtk.Align.CENTER, "End": Gtk.Align.END}.get(zone, Gtk.Align.START)
+            if nc.load_settings()["menu_place"] == "Centre":
+                popup.align = Gtk.Align.CENTER
         popup.show()
 
     def launch(self, cmd):
@@ -559,7 +681,7 @@ class Shell(DeskMixin, Gtk.Application):
         Layer.set_layer(win, Layer.Layer.TOP)
         for edge in self.bar_anchors:
             Layer.set_anchor(win, edge, True)
-            Layer.set_margin(win, edge, GAP)
+            Layer.set_margin(win, edge, conf["bar_gap"])
         self.autohide = conf["bar_autohide"]
         if self.autohide:
             Layer.set_exclusive_zone(win, 0)
@@ -644,7 +766,7 @@ class Shell(DeskMixin, Gtk.Application):
             GLib.source_remove(self.hide_source)
             self.hide_source = 0
         size = self.bar.get_width() if self.vertical else self.bar.get_height()
-        Layer.set_margin(self.bar_window, self.bar_edge, -max(size - 3, 0) if hidden else GAP)
+        Layer.set_margin(self.bar_window, self.bar_edge, -max(size - 3, 0) if hidden else self.settings["bar_gap"])
 
     # ---- start menu -----------------------------------------------------
     def build_menu(self):
@@ -675,6 +797,7 @@ class Shell(DeskMixin, Gtk.Application):
         self.grid.set_filter_func(self.matches)
         scroll = Gtk.ScrolledWindow(child=self.grid)
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.menu_scroll = scroll
         scroll.set_size_request(-1, 390)
         box.append(scroll)
 
@@ -707,6 +830,7 @@ class Shell(DeskMixin, Gtk.Application):
         self.folder = None
         self.search.set_text("")
         self.show_answer()
+        self.menu_scroll.set_size_request(-1, min(max(nc.load_settings()["menu_height"], 260), 600))
         columns = min(max(nc.load_settings()["menu_columns"], 4), 6)
         self.grid.set_min_children_per_line(columns)
         self.grid.set_max_children_per_line(columns)
@@ -750,8 +874,7 @@ class Shell(DeskMixin, Gtk.Application):
             self.launch(["nebula-settings", value])
 
     def installed_apps(self):
-        apps = sorted((a for a in Gio.AppInfo.get_all() if a.should_show()),
-                      key=lambda a: a.get_display_name().lower())
+        apps = nc.menu_apps()
         return {(a.get_id() or a.get_display_name())[:-8]: a for a in apps}
 
     def fill_menu(self):
@@ -1099,7 +1222,7 @@ class Shell(DeskMixin, Gtk.Application):
         if flush != self.docked:
             self.docked = flush
             for edge in self.bar_anchors:
-                Layer.set_margin(self.bar_window, edge, 0 if flush else GAP)
+                Layer.set_margin(self.bar_window, edge, 0 if flush else self.settings["bar_gap"])
             if flush:
                 self.bar.add_css_class("docked")
             else:
@@ -1110,23 +1233,9 @@ class Shell(DeskMixin, Gtk.Application):
         self.tasks_busy = False
         if (windows, focused) == self.tasks_state:
             return False
-        before = {app for app, _title in self.tasks_state[0]} if self.tasks_state else set()
+        before = set(getattr(self, "groups", {})) if self.tasks_state else set()
         self.tasks_state = (windows, focused)
-        while (child := self.task_box.get_first_child()) is not None:
-            self.task_box.remove(child)
-        for app_id, title in windows[:8]:
-            btn = button(self.app_icon(app_id), lambda a=app_id, t=title: self.click_task(a, t), title, "task")
-            if app_id not in before:
-                btn.add_css_class("fresh")
-            if focused == "%s: %s" % (app_id, title):
-                btn.add_css_class("focused")
-            close = Gtk.GestureClick(button=2)
-            close.connect(
-                "pressed",
-                lambda *_, a=app_id, t=title: spawn(["wlrctl", "toplevel", "close", "app_id:" + a, "title:" + t]),
-            )
-            btn.add_controller(close)
-            self.task_box.append(btn)
+        self.draw_tasks(before)
         return False
 
     def app_icon(self, app_id):
@@ -1145,7 +1254,8 @@ class Shell(DeskMixin, Gtk.Application):
 
     def click_task(self, app_id, title):
         match = ["app_id:" + app_id, "title:" + title]
-        if self.tasks_state and self.tasks_state[1] == "%s: %s" % (app_id, title):
+        if (self.settings["task_minimise"] and self.tasks_state
+                and self.tasks_state[1] == "%s: %s" % (app_id, title)):
             spawn(["wlrctl", "toplevel", "minimize"] + match)
         else:
             spawn(["wlrctl", "toplevel", "focus"] + match)

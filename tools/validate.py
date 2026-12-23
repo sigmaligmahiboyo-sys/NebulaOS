@@ -62,6 +62,8 @@ REQUIRED = [
     "config/includes.chroot/etc/live/config.conf.d/nebulaos.conf",
     "config/hooks/live/0500-nebulaos-no-debian.hook.chroot",
     "config/includes.chroot/usr/share/wayland-sessions/nebula.desktop",
+    "config/includes.chroot/usr/local/bin/fastfetch",
+    "config/includes.chroot/usr/local/bin/neofetch",
     "config/includes.chroot/usr/local/bin/nebulaos-session",
             "config/includes.chroot/usr/local/bin/nebulaos-gpu",
             "config/includes.chroot/etc/nebulaos/labwc/autostart",

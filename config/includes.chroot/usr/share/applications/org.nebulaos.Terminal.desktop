@@ -5,3 +5,4 @@ Exec=nebula-terminal
 Icon=utilities-terminal
 Categories=System;TerminalEmulator;
 StartupNotify=true
+OnlyShowIn=Nebula;

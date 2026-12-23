@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Builds your own window manager settings (corners, button side) from the NebulaOS ones."""
+"""Builds your own window manager settings from the NebulaOS ones.
+
+Also draws the minimise, maximise and close buttons, so they fill the title bar
+and look the same as the ones in the NebulaOS apps.
+"""
 import os
 import re
 import shutil
@@ -10,16 +14,88 @@ import nebula_common as nc  # noqa: E402
 
 SOURCE = "/etc/nebulaos/labwc"
 TARGET = os.path.join(nc.CONFIG_DIR, "labwc")
+DATA_HOME = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+THEME = os.path.join(DATA_HOME, "themes", "NebulaOS", "openbox-3")
 
-data = nc.load_settings()
-os.makedirs(TARGET, exist_ok=True)
-for name in ("autostart", "themerc-override"):
-    shutil.copyfile(os.path.join(SOURCE, name), os.path.join(TARGET, name))
-with open(os.path.join(SOURCE, "rc.xml"), encoding="utf-8") as fh:
-    rc = fh.read()
-corners = min(max(data["corners"], 0), 24)
-layout = "close,max,iconify:icon" if data["buttons_left"] else "icon:iconify,max,close"
-rc = re.sub(r"<cornerRadius>\d+</cornerRadius>", "<cornerRadius>%d</cornerRadius>" % corners, rc)
-rc = re.sub(r"<layout>[^<]*</layout>", "<layout>%s</layout>" % layout, rc)
-with open(os.path.join(TARGET, "rc.xml"), "w", encoding="utf-8") as fh:
-    fh.write(rc)
+# symbols drawn on a 10x10 grid
+GLYPHS = {
+    "close": '<path d="M2 2 L8 8 M8 2 L2 8"/>',
+    "iconify": '<path d="M1.5 5 L8.5 5"/>',
+    "max": '<rect x="2" y="2" width="6" height="6" rx="1"/>',
+    "max_toggled": '<rect x="1.5" y="3.5" width="5" height="5" rx="1"/><path d="M4 2 H8.5 V6.5"/>',
+}
+
+
+def button_svg(glyph, cell, circle, size, fill, opacity, ink):
+    scale = size / 10
+    offset = (cell - size) / 2
+    return ('<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d">'
+            '<circle cx="%g" cy="%g" r="%g" fill="%s" fill-opacity="%g"/>'
+            '<g transform="translate(%g %g) scale(%g)" fill="none" stroke="%s" stroke-width="1.4" '
+            'stroke-linecap="round" stroke-linejoin="round">%s</g></svg>\n'
+            % (cell, cell, cell, cell, cell / 2, cell / 2, circle / 2, fill, opacity,
+               offset, offset, scale, ink, glyph))
+
+
+def write(path, text):
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
+def main():
+    data = nc.load_settings()
+    os.makedirs(TARGET, exist_ok=True)
+    os.makedirs(THEME, exist_ok=True)
+    shutil.copyfile(os.path.join(SOURCE, "autostart"), os.path.join(TARGET, "autostart"))
+
+    bar, circle, cell, glyph = nc.TITLE_SIZES.get(data["title_size"], nc.TITLE_SIZES["Normal"])
+    window, header, _side = nc.WINDOW_COLOURS.get(data["window_colour"], nc.WINDOW_COLOURS["Nebula"])
+    accent = nc.themed("@A1")
+    pad = (bar - cell) // 2
+
+    for name, shape in GLYPHS.items():
+        for state, fill, opacity, ink in (("active", "#ffffff", 0.10, "#eceaff"),
+                                          ("inactive", "#ffffff", 0.05, "#8d89b5")):
+            write(os.path.join(THEME, "%s-%s.svg" % (name, state)),
+                  button_svg(shape, cell, circle, glyph, fill, opacity, ink))
+            hover = "#e5486d" if name == "close" else accent
+            base = "max_toggled_hover" if name == "max_toggled" else name + "_hover"
+            write(os.path.join(THEME, "%s-%s.svg" % (base, state)),
+                  button_svg(shape, cell, circle, glyph, hover, 1, "#ffffff"))
+
+    with open(os.path.join(SOURCE, "themerc-override"), encoding="utf-8") as fh:
+        theme = fh.read()
+    theme = re.sub(r"(?m)^(padding\.height|window\.(active|inactive)\.title\.bg\.color):.*\n", "", theme)
+    theme += ("padding.height: %d\n"
+              "window.titlebar.padding.height: %d\n"
+              "window.titlebar.padding.width: 6\n"
+              "window.button.width: %d\n"
+              "window.button.height: %d\n"
+              "window.button.spacing: 2\n"
+              "window.button.hover.bg.color: #00000000\n"
+              "window.active.title.bg.color: %s\n"
+              "window.inactive.title.bg.color: %s\n" % (pad, pad, cell, cell, header, window))
+    write(os.path.join(TARGET, "themerc-override"), theme)
+    write(os.path.join(THEME, "themerc"), theme)
+
+    with open(os.path.join(SOURCE, "rc.xml"), encoding="utf-8") as fh:
+        rc = fh.read()
+    corners = min(max(data["corners"], 0), 24)
+    layout = "close,max,iconify:icon" if data["buttons_left"] else "icon:iconify,max,close"
+    rc = re.sub(r"<cornerRadius>\d+</cornerRadius>", "<cornerRadius>%d</cornerRadius>" % corners, rc)
+    rc = re.sub(r"<layout>[^<]*</layout>", "<layout>%s</layout>" % layout, rc)
+    rc = re.sub(r"<gap>\d+</gap>", "<gap>%d</gap>" % min(max(data["win_gap"], 0), 30), rc)
+    rc = re.sub(r"<dropShadows>\w+</dropShadows>",
+                "<dropShadows>%s</dropShadows>" % ("yes" if data["shadows"] else "no"), rc)
+    rc = re.sub(r"<followMouse>\w+</followMouse>",
+                "<followMouse>%s</followMouse>" % ("yes" if data["focus_mouse"] else "no"), rc)
+    font = data["font_name"] if data["font_name"] in nc.FONTS else "Noto Sans"
+    rc = re.sub(r"<font><name>[^<]*</name>", "<font><name>%s</name>" % font, rc)
+    rc = rc.replace("<theme>", "<theme>\n    <name>NebulaOS</name>", 1)
+    policy = nc.PLACEMENTS.get(data["placement"], "center")
+    rc = rc.replace("</labwc_config>", "  <placement><policy>%s</policy></placement>\n</labwc_config>" % policy)
+    write(os.path.join(TARGET, "rc.xml"), rc)
+
+
+if __name__ == "__main__":
+    main()

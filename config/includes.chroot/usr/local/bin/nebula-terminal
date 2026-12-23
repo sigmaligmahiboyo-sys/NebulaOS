@@ -87,9 +87,19 @@ class Window(Gtk.ApplicationWindow):
             ("Copy", lambda: t.copy_clipboard_format(Vte.Format.TEXT)),
             ("Paste", t.paste_clipboard)], x, y))
         tab = Gtk.Box(spacing=6)
-        tab.append(nc.label("Terminal"))
+        tab.append(nc.icon("utilities-terminal-symbolic", 14))
+        name = nc.label("Terminal", chars=18)
+        name.set_width_chars(9)
+        tab.append(name)
+
+        def rename(t):
+            # bash sets "user@computer: folder"; the folder is the useful part
+            title = (t.get_window_title() or "").split(": ", 1)[-1]
+            name.set_text(title or "Terminal")
+        term.connect("window-title-changed", rename)
         tab.append(nc.button(nc.icon("window-close-symbolic", 12), lambda: self.close_tab(term), css="flat"))
         index = self.book.append_page(term, tab)
+        self.book.set_tab_reorderable(term, True)
         self.book.set_current_page(index)
         self.book.set_show_tabs(self.book.get_n_pages() > 1)
         term.grab_focus()

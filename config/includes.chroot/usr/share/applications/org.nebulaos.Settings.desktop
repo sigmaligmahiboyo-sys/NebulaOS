@@ -5,3 +5,4 @@ Exec=nebula-settings
 Icon=preferences-system
 Categories=Settings;
 StartupNotify=true
+OnlyShowIn=Nebula;

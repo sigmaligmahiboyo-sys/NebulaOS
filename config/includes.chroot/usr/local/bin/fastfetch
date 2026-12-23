@@ -1,0 +1,6 @@
+#!/bin/sh
+# NebulaOS look for fastfetch. Your own ~/.config/fastfetch/config.jsonc wins.
+if [ "$#" -eq 0 ] && [ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/fastfetch/config.jsonc" ]; then
+  exec /usr/bin/fastfetch -c /etc/xdg/fastfetch/config.jsonc
+fi
+exec /usr/bin/fastfetch "$@"

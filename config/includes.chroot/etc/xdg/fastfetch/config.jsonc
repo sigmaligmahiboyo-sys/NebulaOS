@@ -3,27 +3,25 @@
   "logo": {
     "type": "file",
     "source": "/usr/share/nebulaos/logo.txt",
-    "color": {
-      "1": "magenta",
-      "2": "blue"
-    }
+    "color": { "1": "light_white", "2": "magenta", "3": "cyan" },
+    "padding": { "right": 3 }
   },
+  "display": { "separator": "  ", "color": { "keys": "magenta", "title": "cyan" } },
   "modules": [
     "title",
     "separator",
-    "os",
-    "host",
-    "kernel",
-    "uptime",
-    "packages",
-    "shell",
-    "de",
-    "wm",
-    "terminal",
-    "cpu",
-    "gpu",
-    "memory",
-    "disk",
+    { "type": "custom", "key": "OS      ", "format": "NebulaOS 1.0" },
+    { "type": "command", "key": "Kernel  ", "text": "uname -r | cut -d+ -f1" },
+    { "type": "custom", "key": "Desktop ", "format": "Nebula DE" },
+    { "type": "host", "key": "Computer" },
+    { "type": "uptime", "key": "Uptime  " },
+    { "type": "packages", "key": "Packages" },
+    { "type": "shell", "key": "Shell   " },
+    { "type": "terminal", "key": "Terminal" },
+    { "type": "cpu", "key": "CPU     " },
+    { "type": "gpu", "key": "GPU     " },
+    { "type": "memory", "key": "Memory  " },
+    { "type": "disk", "key": "Disk    ", "folders": "/" },
     "break",
     "colors"
   ]

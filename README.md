@@ -42,6 +42,11 @@ The installer has pages for your look, taskbar layout, more desktops (KDE Plasma
 
 Drag icons and widgets anywhere. Right-click the desktop to add widgets (clock, sticky note, system monitor, music, weather, calendar), or right-click a widget to remove it. In Settings you can put the taskbar on any side, hide it, and choose where each part of it sits.
 
+## Advanced customise and wallpapers
+Settings > **Advanced customise**: title bar and button size, window colour, font, icons, pointer, window behaviour, taskbar gap, roundness, solidness and icon size, and the start menu.
+Settings > **Appearance**: search for free photos (Openverse) and click one to use it, or open Google Images in Firefox, save a picture, then press Refresh.
+Type `fastfetch` in Terminal to see the NebulaOS logo.
+
 ## Customize
 
 - Apps: add package names to `config/package-lists/nebulaos.list.chroot`.

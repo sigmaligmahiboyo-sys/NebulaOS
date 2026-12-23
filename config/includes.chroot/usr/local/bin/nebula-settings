@@ -3,6 +3,10 @@
 
 import configparser
 import os
+import urllib.request
+import urllib.parse
+import re
+import json
 import platform
 import shutil
 import subprocess
@@ -14,7 +18,30 @@ import nebula_extras as extras  # noqa: E402
 from gi.repository import GLib, Gdk, GdkPixbuf, Gio, Gtk  # noqa: E402
 
 WAYFIRE_INI = os.path.join(nc.CONFIG_DIR, "wayfire.ini")
-WALLPAPER_DIRS = ("/usr/share/backgrounds", os.path.expanduser("~/Pictures"))
+PICTURES = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) or os.path.expanduser("~/Pictures")
+DOWNLOADS = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD) or os.path.expanduser("~/Downloads")
+# your own pictures come first, newest first
+WALLPAPER_DIRS = (os.path.join(PICTURES, "Wallpapers"), DOWNLOADS, PICTURES, "/usr/share/backgrounds")
+PHOTO_API = "https://api.openverse.org/v1/images/?"
+
+
+def fetch(url, limit=30 * 1024 * 1024):
+    """The bytes behind a web address."""
+    request = urllib.request.Request(url, headers={"User-Agent": "NebulaOS-Settings/1.0"})
+    with urllib.request.urlopen(request, timeout=20) as reply:
+        data = reply.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("The picture is too big")
+    return data
+
+
+def texture(data, width=300):
+    loader = GdkPixbuf.PixbufLoader()
+    loader.write(data)
+    loader.close()
+    big = loader.get_pixbuf()
+    height = max(1, big.get_height() * width // big.get_width())
+    return Gdk.Texture.new_for_pixbuf(big.scale_simple(width, height, GdkPixbuf.InterpType.BILINEAR))
 ANIMATIONS = ["zoom", "fade", "fire", "none"]
 
 
@@ -66,6 +93,7 @@ class Settings(Gtk.ApplicationWindow):
                                      ("taskbar", "Taskbar", self.page_taskbar),
                                      ("desktop", "Desktop and widgets", self.page_desktop),
                                      ("windows", "Windows and effects", self.page_windows),
+                                     ("advanced", "Advanced customise", self.page_advanced),
                                      ("display", "Display", self.page_display),
                                      ("network", "Wi-Fi and network", self.page_network),
                                      ("bluetooth", "Bluetooth", self.page_bluetooth),
@@ -147,27 +175,45 @@ class Settings(Gtk.ApplicationWindow):
         for name in extras.VIBES:
             vibes.append(nc.button(name, lambda n=name: self.vibe(n)))
         box.append(vibes)
-        box.append(nc.label("Wallpaper (add your own pictures to the Pictures folder)", "dim"))
-        flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=4,
-                           min_children_per_line=2, halign=Gtk.Align.START, homogeneous=True)
+        self.photo_search(box)
+
+        box.append(nc.label("Your wallpapers", "title"))
+        tools = Gtk.Box(spacing=8)
+        tools.append(nc.button("Choose a picture file...", self.choose_wallpaper, css="accent"))
+        tools.append(nc.button("Refresh", self.fill_wallpapers))
+        box.append(tools)
+        self.wall_flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=4,
+                                     min_children_per_line=2, halign=Gtk.Align.START, homogeneous=True)
+        box.append(self.wall_flow)
+        self.fill_wallpapers()
+
+    def picture_tile(self, flow, tip, on_click):
+        picture = Gtk.Picture()
+        picture.set_content_fit(Gtk.ContentFit.COVER)
+        picture.set_size_request(150, 90)
+        picture.set_can_shrink(True)
+        picture.set_hexpand(False)
+        picture.set_halign(Gtk.Align.CENTER)
+        flow.append(nc.button(picture, on_click, tip))
+        return picture
+
+    def fill_wallpapers(self):
+        nc.clear_grid(self.wall_flow)
         found = []
         for top in WALLPAPER_DIRS:
+            here = []
             for folder, _dirs, files in os.walk(top):
-                found += [os.path.join(folder, f) for f in sorted(files)
-                          if f.lower().endswith((".png", ".jpg", ".jpeg"))]
-                if len(found) > 40:
+                here += [os.path.join(folder, f) for f in files if f.lower().endswith((".png", ".jpg", ".jpeg"))]
+                if len(here) > 200:
                     break
+            if top != "/usr/share/backgrounds":
+                here.sort(key=lambda p: os.path.getmtime(p) if os.path.exists(p) else 0, reverse=True)
+            found += [p for p in here if p not in found]
         waiting = []
         for path in found[:40]:
-            picture = Gtk.Picture()
+            picture = self.picture_tile(self.wall_flow, os.path.basename(path),
+                                        lambda p=path: nc.set_setting("wallpaper", p))
             waiting.append((path, picture))
-            picture.set_content_fit(Gtk.ContentFit.COVER)
-            picture.set_size_request(150, 90)
-            picture.set_can_shrink(True)
-            picture.set_hexpand(False)
-            picture.set_halign(Gtk.Align.CENTER)
-            flow.append(nc.button(picture, lambda p=path: nc.set_setting("wallpaper", p), os.path.basename(path)))
-        box.append(flow)
 
         def load_next():
             if not waiting:
@@ -180,6 +226,127 @@ class Settings(Gtk.ApplicationWindow):
                 pass
             return True
         GLib.idle_add(load_next)
+
+    def choose_wallpaper(self):
+        dialog = Gtk.FileDialog(title="Choose a wallpaper")
+        pictures = Gtk.FileFilter(name="Pictures")
+        for kind in ("image/png", "image/jpeg"):
+            pictures.add_mime_type(kind)
+        filters = Gio.ListStore.new(Gtk.FileFilter)
+        filters.append(pictures)
+        dialog.set_filters(filters)
+        if os.path.isdir(DOWNLOADS):
+            dialog.set_initial_folder(Gio.File.new_for_path(DOWNLOADS))
+
+        def chosen(source, result):
+            try:
+                path = source.open_finish(result).get_path()
+            except GLib.Error:
+                return
+            if path:
+                nc.set_setting("wallpaper", path)
+        dialog.open(self, None, chosen)
+
+    # ---- photos from the internet ---------------------------------------
+    def photo_search(self, box):
+        box.append(nc.label("Find a photo for your background", "title"))
+        entry = Gtk.Entry(placeholder_text="mountains, space, cats...", max_length=80, hexpand=True)
+        line = Gtk.Box(spacing=8)
+        line.append(entry)
+        line.append(nc.button("Search here", lambda: self.search_photos(entry.get_text()), css="accent"))
+        line.append(nc.button("Google Images", lambda: self.google_images(entry.get_text())))
+        entry.connect("activate", lambda e: self.search_photos(e.get_text()))
+        box.append(line)
+        self.photo_note = nc.label("Search here shows free photos from Openverse; click one to use it. "
+                                   "Google Images opens in Firefox: right-click a photo, save it, then press Refresh.",
+                                   "dim")
+        box.append(self.photo_note)
+        self.photo_flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=4,
+                                      min_children_per_line=2, halign=Gtk.Align.START, homogeneous=True)
+        box.append(self.photo_flow)
+        self.photo_round = 0
+
+    def google_images(self, words):
+        query = urllib.parse.urlencode({"tbm": "isch", "q": (words.strip() or "nature") + " wallpaper",
+                                        "tbs": "isz:l"})
+        nc.spawn(["firefox-esr", "https://www.google.com/search?" + query])
+
+    def search_photos(self, words):
+        words = words.strip()
+        if not words:
+            self.photo_note.set_text("Type what you want to see first.")
+            return
+        self.photo_round += 1
+        ticket = self.photo_round
+        nc.clear_grid(self.photo_flow)
+        self.photo_note.set_text("Searching...")
+
+        def show(results):
+            if ticket != self.photo_round:
+                return False
+            self.photo_note.set_text("Click a photo to make it your background." if results
+                                     else "Nothing found. Try other words.")
+            tiles = []
+            for item in results:
+                tip = "%s\nby %s (%s)" % (item.get("title") or "Photo", item.get("creator") or "unknown",
+                                          (item.get("license") or "").upper())
+                picture = self.picture_tile(self.photo_flow, tip, lambda i=item: self.use_photo(i))
+                tiles.append((item.get("thumbnail") or item["url"], picture))
+            nc.background(load, tiles)
+            return False
+
+        def load(tiles):
+            for url, picture in tiles:
+                if ticket != self.photo_round:
+                    return
+                try:
+                    small = texture(fetch(url))
+                except (OSError, ValueError, AttributeError, GLib.Error):
+                    continue
+                GLib.idle_add(lambda p=picture, t=small: p.set_paintable(t) and False)
+
+        def work():
+            query = urllib.parse.urlencode({"q": words, "page_size": 16, "aspect_ratio": "wide",
+                                            "mature": "false"})
+            try:
+                reply = json.loads(fetch(PHOTO_API + query))
+                results = [r for r in reply["results"] if str(r.get("url", "")).startswith("https://")]
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                GLib.idle_add(lambda: self.photo_note.set_text(
+                    "Could not reach the photo search. Check the internet, or use Google Images.") and False)
+                return
+            GLib.idle_add(show, results)
+        nc.background(work)
+
+    def use_photo(self, item):
+        self.photo_note.set_text("Downloading the photo...")
+
+        def work():
+            try:
+                data = fetch(item["url"])
+                if data.startswith(b"\xff\xd8"):
+                    ending = ".jpg"
+                elif data.startswith(b"\x89PNG"):
+                    ending = ".png"
+                else:
+                    raise ValueError("not a JPEG or PNG picture")
+                folder = os.path.join(PICTURES, "Wallpapers")
+                os.makedirs(folder, exist_ok=True)
+                name = re.sub(r"[^A-Za-z0-9]+", "-", str(item.get("id", "photo")))[:40] + ending
+                path = os.path.join(folder, name)
+                with open(path, "wb") as fh:
+                    fh.write(data)
+            except (OSError, ValueError, KeyError):
+                GLib.idle_add(lambda: self.photo_note.set_text("That photo would not download. Try another.") and False)
+                return
+
+            def done():
+                nc.set_setting("wallpaper", path)
+                self.photo_note.set_text("Background set. The photo is saved in Pictures, Wallpapers.")
+                self.fill_wallpapers()
+                return False
+            GLib.idle_add(done)
+        nc.background(work)
 
     def vibe(self, name):
         def work():
@@ -221,8 +388,7 @@ class Settings(Gtk.ApplicationWindow):
         self.pins = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         box.append(self.pins)
         self.fill_pins()
-        apps = sorted((a for a in Gio.AppInfo.get_all() if a.should_show() and a.get_id()),
-                      key=lambda a: a.get_display_name().lower())
+        apps = nc.menu_apps()
         if apps:
             drop = Gtk.DropDown.new_from_strings([a.get_display_name() for a in apps])
             line = Gtk.Box(spacing=8)
@@ -270,8 +436,7 @@ class Settings(Gtk.ApplicationWindow):
         self.row(box, "Put icons and widgets back in order", nc.button(
             "Tidy up", lambda: nc.set_setting("layout_reset", nc.load_settings()["layout_reset"] + 1)))
 
-        apps = sorted((a for a in Gio.AppInfo.get_all() if a.should_show() and a.get_id()),
-                      key=lambda a: a.get_display_name().lower())
+        apps = nc.menu_apps()
         if apps:
             drop = Gtk.DropDown.new_from_strings([a.get_display_name() for a in apps])
             drop.set_enable_search(True)
@@ -371,6 +536,129 @@ class Settings(Gtk.ApplicationWindow):
         box.append(nc.label("Shortcuts: Windows key = start menu, Windows+W = all windows, "
                             "Windows+E = workspaces, Alt+Tab = switch, Windows+arrows = snap, "
                             "Windows+Q = close", "dim"))
+
+    # ---- advanced customise ---------------------------------------------
+    def slider(self, box, title, key, low, high, after=None):
+        scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, low, high, 1)
+        scale.set_value(nc.load_settings()[key])
+        scale.set_size_request(240, -1)
+        scale.set_draw_value(True)
+        scale.set_value_pos(Gtk.PositionType.LEFT)
+        waiting = [0]
+
+        def save():
+            waiting[0] = 0
+            nc.set_setting(key, int(scale.get_value()))
+            if after:
+                after()
+            return False
+
+        def moved(_scale):
+            # save once you stop dragging, not on every step
+            if waiting[0]:
+                GLib.source_remove(waiting[0])
+            waiting[0] = GLib.timeout_add(250, save)
+        scale.connect("value-changed", moved)
+        self.row(box, title, scale)
+
+    def apply_windows(self):
+        """Redraw this window and tell the window manager to read its new settings."""
+        nc.apply_css(nc.BASE_CSS)
+
+        def apply():
+            nc.run(["nebulaos-wmconfig"])
+            nc.run(["labwc", "--reconfigure"])
+        nc.background(apply)
+
+    def page_advanced(self, box):
+        data = nc.load_settings()
+
+        def pick(title, key, options, after=None):
+            def change(value):
+                nc.set_setting(key, value)
+                if after:
+                    after()
+            self.dropdown(box, title, list(options), data[key], change)
+
+        def flip(title, key, after=None):
+            def change(value):
+                nc.set_setting(key, value)
+                if after:
+                    after()
+            self.switch(box, title, data[key], change)
+
+        def heading(text):
+            box.append(nc.label(text, "title"))
+
+        def restyle():
+            nc.apply_css(nc.BASE_CSS)
+
+        def title_size():
+            height = nc.TITLE_SIZES[nc.load_settings()["title_size"]][0]
+            if read_wm().has_section("decoration"):
+                set_wm("decoration", "title_height", str(height))
+            self.apply_windows()
+
+        def font():
+            nc.spawn(["gsettings", "set", "org.gnome.desktop.interface", "font-name",
+                      nc.load_settings()["font_name"] + " 11"])
+            self.apply_windows()
+
+        def cursor():
+            nc.spawn(["gsettings", "set", "org.gnome.desktop.interface", "cursor-size",
+                      str(nc.load_settings()["cursor_size"])])
+            restyle()
+
+        heading("How windows look")
+        pick("Title bar and button size", "title_size", nc.TITLE_SIZES, title_size)
+        pick("Window colour", "window_colour", nc.WINDOW_COLOURS, self.apply_windows)
+        pick("Font", "font_name", nc.FONTS, font)
+        pick("Icon style", "icon_theme", nc.ICON_THEMES, restyle)
+        self.slider(box, "Pointer size (log out for all apps)", "cursor_size", 16, 48, cursor)
+        flip("Window shadows", "shadows", self.apply_windows)
+
+        heading("How windows work")
+        pick("New windows open", "placement", nc.PLACEMENTS, self.apply_windows)
+        flip("Point at a window to select it", "focus_mouse", self.apply_windows)
+        self.slider(box, "Space around snapped windows", "win_gap", 0, 30, self.apply_windows)
+
+        heading("Taskbar look")
+        self.slider(box, "Gap from the screen edge", "bar_gap", 0, 30)
+        self.slider(box, "Roundness", "bar_radius", 0, 30)
+        self.slider(box, "Solidness", "bar_opacity", 30, 100)
+        self.slider(box, "Icon size", "bar_icon", 18, 44)
+        flip("Show app names next to open apps", "bar_labels")
+        flip("Clicking the app you are using minimises it", "task_minimise")
+
+        heading("Start menu")
+        pick("Opens", "menu_place", ["Follow the Start button", "Centre"])
+        self.slider(box, "Height", "menu_height", 260, 600)
+        flip("Also list tools that double up NebulaOS ones", "show_all_apps")
+
+        heading("Where things are")
+        links = Gtk.Grid(column_spacing=8, row_spacing=8, column_homogeneous=True)
+        pages = (("taskbar", "Arrange the taskbar"), ("desktop", "Desktop and widgets"),
+                 ("windows", "Buttons and corners"), ("look", "Colours and wallpaper"))
+        for index, (name, title) in enumerate(pages):
+            links.attach(nc.button(title, lambda n=name: self.stack.set_visible_child_name(n)),
+                         index % 2, index // 2, 1, 1)
+        box.append(links)
+
+        def reset():
+            keys = ("title_size", "window_colour", "font_name", "icon_theme", "cursor_size", "shadows", "placement",
+                    "focus_mouse", "win_gap", "bar_gap", "bar_radius", "bar_opacity", "bar_icon", "bar_labels",
+                    "task_minimise", "menu_place", "menu_height", "show_all_apps")
+            saved = nc.load_settings()
+            saved.update({key: nc.DEFAULTS[key] for key in keys})
+            nc.save_settings(saved)
+            title_size()
+            font()
+            cursor()
+            # draw the page again so every control shows the default
+            nc.clear(box)
+            heading("Advanced customise")
+            self.page_advanced(box)
+        box.append(nc.button("Put these settings back to normal", reset))
 
     def page_display(self, box):
         screens, current = {}, None

@@ -62,6 +62,24 @@ DEFAULTS = {
     "clock_date": True,
     "menu_columns": 5,
     "text_size": "Normal",
+    "title_size": "Normal",
+    "window_colour": "Nebula",
+    "font_name": "Noto Sans",
+    "icon_theme": "Papirus-Dark",
+    "cursor_size": 24,
+    "bar_gap": 10,
+    "bar_icon": 28,
+    "bar_radius": 20,
+    "bar_opacity": 98,
+    "bar_labels": False,
+    "task_minimise": True,
+    "menu_place": "Follow the Start button",
+    "menu_height": 390,
+    "shadows": True,
+    "focus_mouse": False,
+    "placement": "Middle of the screen",
+    "win_gap": 6,
+    "show_all_apps": False,
     "folders": {
         "Tools": ["org.xfce.mousepad", "org.gnome.Evince", "org.gnome.Loupe", "galculator", "org.gnome.DiskUtility"],
         "System": ["org.nebulaos.Files", "org.nebulaos.Terminal", "org.nebulaos.Settings", "org.nebulaos.Store", "nebulaos-welcome"],
@@ -99,6 +117,73 @@ def add_to_desktop(info, folder=None):
             os.symlink(source, free_path(folder, os.path.basename(source)))
         except OSError:
             pass
+
+
+# title bar height, round button size, button cell (labwc), symbol size
+TITLE_SIZES = {"Compact": (30, 22, 26, 12), "Normal": (36, 26, 32, 14), "Large": (46, 34, 40, 18)}
+# window background, title bar, side bar
+WINDOW_COLOURS = {
+    "Nebula": ("#141129", "#1b1640", "#100d23"), "Midnight": ("#0b0d17", "#121628", "#080a12"),
+    "Charcoal": ("#1c1c22", "#26262e", "#16161b"), "Plum": ("#21112b", "#2e183d", "#190c21"),
+    "Ocean": ("#0d1b2a", "#14293f", "#09131f"), "Forest": ("#0f1f1a", "#172f27", "#0a1713"),
+}
+FONTS = ["Noto Sans", "Noto Serif", "Noto Sans Mono", "DejaVu Sans"]
+ICON_THEMES = ["Papirus-Dark", "Papirus", "Papirus-Light", "Adwaita"]
+PLACEMENTS = {"Middle of the screen": "center", "Where there is room": "automatic", "At the pointer": "cursor"}
+# Tools from other desktops that would double up the NebulaOS ones
+OTHER_TOOLS = {
+    "systemsettings", "kdesystemsettings", "org.gnome.settings", "gnome-control-center", "xfce-settings-manager",
+    "lxqt-config", "cinnamon-settings", "org.gnome.software", "gnome-software", "synaptic", "bssh", "bvnc",
+    "avahi-discover", "lstopo", "qv4l2", "qvidcap",
+}
+KEEP_APPS = {"org.kde.kdenlive", "kdenlive", "org.kde.krita", "krita"}
+
+
+def is_extra(app_id, categories):
+    """True for a second terminal, file manager, settings or KDE tool."""
+    low = app_id.lower()
+    if low.startswith(("org.nebulaos", "nebulaos")) or low in KEEP_APPS:
+        return False
+    if set((categories or "").split(";")) & {"TerminalEmulator", "FileManager", "KDE", "PackageManager"}:
+        return True
+    return low in OTHER_TOOLS or low.startswith(("org.kde.", "plasma", "kcm_"))
+
+
+def menu_apps():
+    """Installed apps for menus and lists, without doubles."""
+    show_all = load_settings()["show_all_apps"]
+    found = [a for a in Gio.AppInfo.get_all() if a.should_show() and a.get_id()]
+    # NebulaOS apps first, so they win when two apps share a name
+    found.sort(key=lambda a: (a.get_display_name().lower(), not a.get_id().startswith("org.nebulaos")))
+    result, names = [], set()
+    for info in found:
+        categories = info.get_categories() if hasattr(info, "get_categories") else ""
+        name = info.get_display_name().lower()
+        if not show_all and (name in names or is_extra(info.get_id()[:-8], categories)):
+            continue
+        names.add(name)
+        result.append(info)
+    return result
+
+
+def app_css(data):
+    """Window colour, font and a title bar whose buttons fit its height."""
+    window, header, side = WINDOW_COLOURS.get(data["window_colour"], WINDOW_COLOURS["Nebula"])
+    bar, circle, _cell, glyph = TITLE_SIZES.get(data["title_size"], TITLE_SIZES["Normal"])
+    font = data["font_name"] if data["font_name"] in FONTS else "Noto Sans"
+    top = "window.nebula-app headerbar"
+    return """
+window.nebula-app { background: %(window)s; font-family: "%(font)s"; }
+window.nebula-app .sidebar { background: %(side)s; }
+%(top)s { background: %(header)s; min-height: %(bar)dpx; padding: 0; }
+%(top)s > windowhandle > box { min-height: %(bar)dpx; padding: 0 6px; }
+%(top)s button { min-height: %(circle)dpx; min-width: %(circle)dpx; padding: 0; margin: 0; }
+%(top)s windowcontrols { border-spacing: 6px; }
+%(top)s windowcontrols button { background: transparent; }
+%(top)s windowcontrols button image { min-width: %(glyph)dpx; min-height: %(glyph)dpx; padding: %(pad)dpx; -gtk-icon-size: %(glyph)dpx; }
+window.nebula-app notebook > header { background: %(header)s; }
+""" % {"window": window, "header": header, "side": side, "font": font, "top": top, "bar": bar,
+       "circle": circle, "glyph": glyph, "pad": (circle - glyph) // 2}
 
 
 ACCENTS = {
@@ -145,13 +230,11 @@ window.nebula-app { background: #141129; color: #eceaff; }
 window.nebula-app.csd { border-radius: 16px; }
 window.nebula-app.maximized { border-radius: 0; }
 window.nebula-app headerbar { background: #0e0c1e; color: #eceaff; border-bottom: 1px solid alpha(@A1, 0.55); box-shadow: none; }
-window.nebula-app windowcontrols { border-spacing: 2px; }
-window.nebula-app windowcontrols button { min-width: 0; min-height: 0; padding: 0 2px; margin: 0; background: transparent; }
+window.nebula-app windowcontrols button { background: transparent; }
 window.nebula-app windowcontrols button:hover { background: transparent; }
-window.nebula-app windowcontrols button image { min-width: 12px; min-height: 12px; padding: 4px; border-radius: 99px; background: rgba(255,255,255,0.09); -gtk-icon-size: 12px; }
+window.nebula-app windowcontrols button image { border-radius: 99px; background: rgba(255,255,255,0.09); }
 window.nebula-app windowcontrols button:hover image { background: alpha(@A1, 0.75); }
 window.nebula-app windowcontrols button.close:hover image { background: #e5486d; }
-window.nebula-app headerbar { min-height: 40px; }
 window.nebula-app .sidebar { background: #100d23; padding: 8px; }
 window.nebula-app button { border-radius: 11px; background: rgba(255,255,255,0.07); color: #eceaff; border: none; box-shadow: none; transition: background 160ms ease; }
 window.nebula-app button:hover { background: alpha(@A1, 0.40); }
@@ -167,6 +250,18 @@ window.nebula-app .title { font-size: 18px; font-weight: 800; }
 window.nebula-app .dim { color: #9d99c4; font-size: 12px; }
 window.nebula-app switch:checked { background: @A1; }
 window.nebula-app progressbar progress { background: linear-gradient(90deg, @A1, @A2); }
+window.nebula-app notebook { background: transparent; border: none; }
+window.nebula-app notebook > stack { background: transparent; }
+window.nebula-app notebook > header { border: none; border-bottom: 1px solid alpha(@A1, 0.35); box-shadow: none; padding: 4px 6px; }
+window.nebula-app notebook > header > tabs { background: transparent; }
+window.nebula-app notebook > header > tabs > tab { background: rgba(255,255,255,0.07); color: #b6b2dc; border: none; box-shadow: none; outline: none; border-radius: 11px; margin: 0 3px; padding: 2px 5px 2px 12px; min-height: 28px; }
+window.nebula-app notebook > header > tabs > tab:hover { background: alpha(@A1, 0.30); }
+window.nebula-app notebook > header > tabs > tab:checked { background: linear-gradient(120deg, alpha(@A1, 0.90), alpha(@A2, 0.60)); color: #ffffff; }
+window.nebula-app notebook > header > tabs > tab label { color: inherit; }
+window.nebula-app notebook > header > tabs > tab button { min-width: 20px; min-height: 20px; padding: 0; border-radius: 99px; }
+window.nebula-app vte-terminal { padding: 8px 10px; }
+window.nebula-app scale slider { background: #eceaff; }
+window.nebula-app scale highlight { background: linear-gradient(90deg, @A1, @A2); }
 """
 
 
@@ -192,6 +287,7 @@ def apply_css(css, key="app"):
         css += ("@keyframes nebula-in { from { opacity: 0; } to { opacity: 1; } }\n"
                 "window.nebula-app > box, window.nebula-app > notebook { animation: nebula-in 160ms ease-out; }\n")
     if key == "app":
+        css += app_css(load_settings())
         css += MENU_CSS
         if moving and not LIGHT:
             css += ("@keyframes nebula-menu { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: scale(1); } }\n"
@@ -204,8 +300,10 @@ def apply_css(css, key="app"):
     settings.set_property("gtk-enable-animations", moving)
     settings.set_property("gtk-decoration-layout",
                           "close,maximize,minimize:" if load_settings()["buttons_left"] else ":minimize,maximize,close")
-    if os.path.isdir("/usr/share/icons/Papirus-Dark"):
-        settings.set_property("gtk-icon-theme-name", "Papirus-Dark")
+    data = load_settings()
+    if os.path.isdir("/usr/share/icons/" + data["icon_theme"]):
+        settings.set_property("gtk-icon-theme-name", data["icon_theme"])
+    settings.set_property("gtk-cursor-theme-size", min(max(data["cursor_size"], 16), 64))
 
 
 def run(cmd, timeout=4):
@@ -391,7 +489,14 @@ def popup_menu(widget, items, x=None, y=None):
         rect = Gdk.Rectangle()
         rect.x, rect.y, rect.width, rect.height = int(x), int(y), 1, 1
         pop.set_pointing_to(rect)
-    pop.connect("closed", lambda p: GLib.idle_add(p.unparent))
+    # a tooltip would cover the menu, so hide it while the menu is open
+    tip = widget.get_has_tooltip()
+    widget.set_has_tooltip(False)
+
+    def closed(p):
+        widget.set_has_tooltip(tip)
+        GLib.idle_add(p.unparent)
+    pop.connect("closed", closed)
     pop.popup()
     return pop
 

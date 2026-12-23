@@ -34,6 +34,10 @@ if [ -n "$choice" ]; then
   export XKB_DEFAULT_LAYOUT="$choice" XKB_DEFAULT_VARIANT=""
 fi
 
+# Pointer size from Settings
+pointer=$(sed -n 's/.*"cursor_size": *\([0-9]*\).*/\1/p' "$config/settings.json" 2>/dev/null)
+export XCURSOR_SIZE="${pointer:-24}"
+
 # The look picked in the installer (first login only)
 /usr/local/bin/nebulaos-firstrun || true
 

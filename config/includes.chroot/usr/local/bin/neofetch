@@ -1,0 +1,3 @@
+#!/bin/sh
+# neofetch is no longer made; this shows the NebulaOS fastfetch instead
+exec /usr/local/bin/fastfetch "$@"

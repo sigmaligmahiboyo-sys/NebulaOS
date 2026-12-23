@@ -54,7 +54,8 @@ fi
 
 chmod +x /usr/local/bin/nebula-files /usr/local/bin/nebula-terminal /usr/local/bin/nebula-store /usr/local/bin/nebula-settings
 chmod +x /usr/local/bin/nebula-shell /usr/local/bin/nebulaos-shell-loop /usr/local/bin/nebulaos-session
-chmod +x /usr/local/bin/nebulaos-gpu
+chmod +x /usr/local/bin/nebulaos-gpu /usr/local/bin/nebulaos-wmconfig
+chmod +x /usr/local/bin/fastfetch /usr/local/bin/neofetch
 # Window buttons for Firefox and other GTK apps
 if command -v glib-compile-schemas >/dev/null 2>&1; then
   glib-compile-schemas /usr/share/glib-2.0/schemas || true
