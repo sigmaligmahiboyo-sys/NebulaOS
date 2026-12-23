@@ -47,11 +47,59 @@ DEFAULTS = {
     "accent_custom": "#7c3aed",
     "pet": True,
     "widgets": True,
+    "widget_list": ["clock", "note"],
+    "widget_style": "Dark",
+    "weather_city": "",
+    "weather_unit": "Celsius",
+    "desk_locked": False,
+    "desk_home": True,
+    "desk_trash": True,
+    "desk_icon_size": "Normal",
+    "layout_reset": 0,
+    "bar_autohide": False,
+    "bar_layout": [["start", "Start"], ["pinned", "Start"], ["tasks", "Middle"], ["pet", "End"],
+                   ["music", "End"], ["stats", "End"], ["tray", "End"], ["clock", "End"]],
+    "clock_date": True,
+    "menu_columns": 5,
+    "text_size": "Normal",
     "folders": {
         "Tools": ["org.xfce.mousepad", "org.gnome.Evince", "org.gnome.Loupe", "galculator", "org.gnome.DiskUtility"],
         "System": ["org.nebulaos.Files", "org.nebulaos.Terminal", "org.nebulaos.Settings", "org.nebulaos.Store", "nebulaos-welcome"],
     },
 }
+
+WIDGETS = {"clock": "Clock", "note": "Sticky note", "monitor": "System monitor", "music": "Music",
+           "weather": "Weather", "calendar": "Calendar"}
+BAR_ITEMS = {"start": "Start button", "pinned": "Pinned apps", "tasks": "Open apps", "pet": "Pet",
+             "music": "Music", "stats": "CPU and memory", "tray": "Wi-Fi, sound and power", "clock": "Clock"}
+ICON_SIZES = {"Small": 36, "Normal": 48, "Large": 64}
+TEXT_SIZES = {"Small": 0.9, "Normal": 1.0, "Large": 1.15, "Extra large": 1.3}
+LAYOUT_FILE = os.path.join(CONFIG_DIR, "desktop", "layout.json")
+
+
+def bar_layout(data):
+    """The saved taskbar arrangement with anything unknown dropped and anything missing added."""
+    seen, result = set(), []
+    for entry in data["bar_layout"] + DEFAULTS["bar_layout"]:
+        if (isinstance(entry, list) and len(entry) == 2 and entry[0] in BAR_ITEMS and entry[0] not in seen
+                and entry[1] in ("Start", "Middle", "End", "Hidden")):
+            zone = "Start" if entry[0] == "start" and entry[1] == "Hidden" else entry[1]
+            seen.add(entry[0])
+            result.append([entry[0], zone])
+    return result
+
+
+def add_to_desktop(info, folder=None):
+    """Put a shortcut to an installed application on the desktop."""
+    source = info.get_filename()
+    folder = folder or GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DESKTOP) or os.path.expanduser("~/Desktop")
+    if source:
+        try:
+            os.makedirs(folder, exist_ok=True)
+            os.symlink(source, free_path(folder, os.path.basename(source)))
+        except OSError:
+            pass
+
 
 ACCENTS = {
     "Violet": ("#7c3aed", "#22d3ee"),

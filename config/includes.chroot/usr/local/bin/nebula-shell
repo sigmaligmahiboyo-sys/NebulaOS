@@ -39,6 +39,9 @@ window.nebula { background: transparent; color: #eceaff; }
   border-radius: 20px;
 }
 .bar { padding: 5px 10px; }
+.bar.side { padding: 10px 5px; }
+.bar.side button { padding: 6px 4px; }
+.bar.side .clock, .bar.side .stat { font-size: 11px; }
 .bar.docked { border-radius: 0; border-width: 1px 0 0 0; }
 .popup { padding: 18px; }
 .nebula button {
@@ -61,12 +64,15 @@ window.nebula { background: transparent; color: #eceaff; }
 .nebula button.pill { background: rgba(255, 255, 255, 0.09); padding: 10px; }
 .nebula button.pill.on { background: linear-gradient(120deg, #7c3aed, #22d3ee); }
 .desk button { padding: 8px; }
-.desk label { color: #ffffff; text-shadow: 0 1px 4px #000000; font-size: 12px; }
+.desk button label { color: #ffffff; text-shadow: 0 1px 4px #000000; font-size: 12px; }
 popover contents { background: #17132e; color: #eceaff; border-radius: 14px; border: 1px solid rgba(124,58,237,0.6); }
 .folder-preview { background: rgba(255,255,255,0.10); border-radius: 14px; padding: 3px; }
 .bar.glass { background: rgba(17, 14, 36, 0.62); }
 .nebula button.pet { color: #c4b5fd; font-weight: 800; }
-.widget { background: rgba(17, 14, 36, 0.72); border: 1px solid rgba(124, 58, 237, 0.5); border-radius: 18px; padding: 14px; }
+.widget { background: rgba(17, 14, 36, 0.82); border: 1px solid rgba(124, 58, 237, 0.5); border-radius: 18px; padding: 14px; }
+.widget calendar { background: transparent; border: none; color: #eceaff; }
+.widget.style-glass { background: rgba(17, 14, 36, 0.45); }
+.widget.style-clear { background: transparent; border-color: transparent; }
 .bigclock { font-size: 46px; font-weight: 800; color: #ffffff; }
 .nebula textview, .nebula textview text { background: transparent; color: #eceaff; }
 .title { font-size: 17px; font-weight: 800; }
@@ -200,10 +206,14 @@ class Stats:
         return cpu, used, speed, disk.used / disk.total
 
 
+from nebula_desk import DeskMixin  # noqa: E402
+
+
 class Popup:
     """A full screen click-away layer holding one rounded panel that slides up."""
 
     def __init__(self, app, name, align, width, keyboard=False):
+        self.align = align
         self.win = Gtk.Window(application=app)
         self.win.add_css_class("nebula")
         Layer.init_for_window(self.win)
@@ -252,11 +262,20 @@ class Popup:
         return self.win.get_visible() and self.revealer.get_reveal_child()
 
     def show(self):
-        top = nc.load_settings()["bar_position"] == "Top"
-        self.revealer.set_valign(Gtk.Align.START if top else Gtk.Align.END)
-        self.revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN if top
-                                          else Gtk.RevealerTransitionType.SLIDE_UP)
-        self.revealer.set_margin_top(GAP)
+        conf = nc.load_settings()
+        side = conf["bar_position"]
+        if side in ("Left", "Right"):
+            self.revealer.set_halign(Gtk.Align.START if side == "Left" else Gtk.Align.END)
+            self.revealer.set_valign(Gtk.Align.START if self.align == Gtk.Align.START else Gtk.Align.END)
+            kind = Gtk.RevealerTransitionType.SLIDE_RIGHT if side == "Left" else Gtk.RevealerTransitionType.SLIDE_LEFT
+        else:
+            self.revealer.set_halign(self.align)
+            self.revealer.set_valign(Gtk.Align.START if side == "Top" else Gtk.Align.END)
+            kind = Gtk.RevealerTransitionType.SLIDE_DOWN if side == "Top" else Gtk.RevealerTransitionType.SLIDE_UP
+        self.revealer.set_transition_type(kind)
+        room = GAP + (72 if conf["bar_autohide"] else 0)  # a hidden taskbar reserves no space
+        for name, edge in (("top", "Top"), ("bottom", "Bottom"), ("start", "Left"), ("end", "Right")):
+            getattr(self.revealer, "set_margin_" + name)(room if side == edge else GAP)
         self.win.present()
         self.box.remove_css_class("opening")
         self.revealer.set_reveal_child(True)
@@ -280,7 +299,7 @@ class Popup:
         return False
 
 
-class Shell(Gtk.Application):
+class Shell(DeskMixin, Gtk.Application):
     def __init__(self):
         super().__init__(application_id=APP_ID)
         self.stats = Stats()
@@ -288,6 +307,8 @@ class Shell(Gtk.Application):
         self.tasks_state = None
         self.tasks_busy = False
         self.refresh_source = 0
+        self.hide_source = 0
+        self.autohide = False
         self.windows = None
         self.menu_key = None
         self.status_busy = False
@@ -368,18 +389,29 @@ class Shell(Gtk.Application):
         new = nc.load_settings()
         if new != self.settings:
             old, self.settings = self.settings, new
-            if any(old[k] != new[k] for k in ("bar_position", "bar_size", "bar_glass", "start_text", "pet", "pet_kind")):
+            if any(old[k] != new[k] for k in ("bar_position", "bar_size", "bar_glass", "start_text", "pet", "pet_kind",
+                                              "bar_layout", "bar_autohide", "clock_date", "clock_24h")):
                 self.rebuild_bar()
             self.apply_theme()
             self.apply_wallpaper()
             self.fill_pinned()
             self.fill_desktop()
-            self.widget_box.set_visible(new["widgets"])
+            if any(old[k] != new[k] for k in ("widgets", "widget_list", "widget_style", "weather_city",
+                                              "weather_unit")):
+                self.fill_widgets()
+            if old["layout_reset"] != new["layout_reset"]:
+                self.tidy_desktop()
+            else:
+                self.arrange()
+            self.update_widgets()
         return False
 
     def rebuild_bar(self):
         old = self.bar_window
         self.tasks_state = None
+        if self.hide_source:
+            GLib.source_remove(self.hide_source)
+            self.hide_source = 0
         self.build_bar()
         old.destroy()
         watcher = getattr(self, "windows", None)
@@ -393,7 +425,7 @@ class Shell(Gtk.Application):
         self.quiet = getattr(self, "quiet", 0) + 1 if cpu < 0.06 else 0
         music = self.media_label.get_text() != "Music"
         face, mood = extras.nova_face(cpu, music, self.quiet, self.ticks, nc.load_settings()["pet_kind"])
-        self.pet.set_label(face)
+        self.pet.set_label(face.strip("()[]~") if self.vertical else face)
         self.pet.set_tooltip_text(mood)
 
     def pet_clicked(self):
@@ -401,55 +433,6 @@ class Shell(Gtk.Application):
         self.tip = (getattr(self, "tip", -1) + 1) % len(extras.TIPS)
         spawn(["notify-send", nc.load_settings()["pet_kind"] + " says", extras.TIPS[self.tip]])
         self.bounce(self.pet)
-
-    # ---- desktop widgets ----------------------------------------------------
-    def build_widgets(self):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, halign=Gtk.Align.END, valign=Gtk.Align.START,
-                      hexpand=True)
-        box.set_margin_top(20)
-        box.set_margin_end(20)
-        clock = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        clock.add_css_class("widget")
-        self.big_clock = label("", "bigclock", xalign=0.5)
-        self.greeting = label("", "dim", xalign=0.5)
-        clock.append(self.big_clock)
-        clock.append(self.greeting)
-        box.append(clock)
-        note = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        note.add_css_class("widget")
-        note.append(label("Sticky note", "dim"))
-        view = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR)
-        self.note_path = os.path.join(nc.CONFIG_DIR, "notes", "note.txt")
-        try:
-            with open(self.note_path, encoding="utf-8", errors="replace") as fh:
-                view.get_buffer().set_text(fh.read(5000))
-        except OSError:
-            pass
-        view.get_buffer().connect("changed", self.note_changed)
-        scroll = Gtk.ScrolledWindow(child=view)
-        scroll.set_size_request(230, 120)
-        note.append(scroll)
-        box.append(note)
-        box.set_visible(self.settings["widgets"])
-        self.widget_box = box
-        return box
-
-    def note_changed(self, buffer):
-        self.note_buffer = buffer
-        if not getattr(self, "note_source", 0):
-            self.note_source = GLib.timeout_add(800, self.save_note)
-
-    def save_note(self):
-        self.note_source = 0
-        start, end = self.note_buffer.get_bounds()
-        try:
-            # kept in a sub-folder so saving does not make the desktop reload its settings
-            os.makedirs(os.path.dirname(self.note_path), exist_ok=True)
-            with open(self.note_path, "w", encoding="utf-8") as fh:
-                fh.write(self.note_buffer.get_text(start, end, False))
-        except OSError:
-            pass
-        return False
 
     # ---- focus timer --------------------------------------------------------
     def toggle_focus(self):
@@ -509,88 +492,6 @@ class Shell(Gtk.Application):
     def desktop_dir(self):
         return GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DESKTOP) or os.path.expanduser("~/Desktop")
 
-    def build_desktop(self):
-        win = Gtk.Window(application=self)
-        win.add_css_class("nebula")
-        Layer.init_for_window(win)
-        Layer.set_namespace(win, "nebula-desktop")
-        Layer.set_layer(win, Layer.Layer.BOTTOM)
-        for edge in (Layer.Edge.TOP, Layer.Edge.BOTTOM, Layer.Edge.LEFT, Layer.Edge.RIGHT):
-            Layer.set_anchor(win, edge, True)
-        Layer.set_keyboard_mode(win, Layer.KeyboardMode.ON_DEMAND)
-        self.desk = Gtk.FlowBox(orientation=Gtk.Orientation.VERTICAL, selection_mode=Gtk.SelectionMode.NONE)
-        self.desk.add_css_class("desk")
-        self.desk.set_halign(Gtk.Align.START)
-        self.desk.set_valign(Gtk.Align.FILL)
-        self.desk.set_max_children_per_line(20)
-        for edge in ("top", "start", "bottom"):
-            getattr(self.desk, "set_margin_" + edge)(14)
-        holder = Gtk.Box()
-        holder.append(self.desk)
-        holder.append(self.build_widgets())
-        nc.on_right_click(holder, lambda x, y: nc.popup_menu(holder, [
-            ("New folder", self.new_desktop_folder),
-            ("Open Files", lambda: self.launch(["nebula-files"])),
-            ("Open Terminal", lambda: self.launch(["nebula-terminal"])),
-            ("Change wallpaper", lambda: self.launch(["nebula-settings", "look"])),
-            ("Settings", lambda: self.launch(["nebula-settings"]))], x, y))
-        win.set_child(holder)
-        win.present()
-        os.makedirs(self.desktop_dir(), exist_ok=True)
-        self.desk_monitor = Gio.File.new_for_path(self.desktop_dir()).monitor_directory(
-            Gio.FileMonitorFlags.WATCH_MOVES, None)
-        self.desk_monitor.connect("changed", lambda *_: GLib.timeout_add(300, self.fill_desktop))
-        self.desk_state = None
-        self.fill_desktop()
-
-    def desktop_tile(self, name, gicon, on_open, menu):
-        tile = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        tile.set_size_request(86, -1)
-        tile.append(nc.gicon_image(gicon, 48, "text-x-generic"))
-        tile.append(nc.label(name, xalign=0.5, chars=11))
-        btn = button(tile, on_open, name)
-        if menu:
-            nc.on_right_click(btn, lambda x, y: nc.popup_menu(btn, menu))
-        self.desk.append(btn)
-
-    def fill_desktop(self):
-        folder = self.desktop_dir()
-        try:
-            names = sorted(n for n in os.listdir(folder) if not n.startswith("."))
-        except OSError:
-            names = []
-        state = (self.settings["desktop_icons"], tuple(names))
-        if state == self.desk_state:
-            return False
-        self.desk_state = state
-        nc.clear(self.desk)
-        if not self.settings["desktop_icons"]:
-            return False
-        trash_dir = os.path.join(GLib.get_user_data_dir(), "Trash", "files")
-        self.desktop_tile("Home", Gio.ThemedIcon.new("user-home"),
-                          lambda: self.launch(["nebula-files", os.path.expanduser("~")]), None)
-        self.desktop_tile("Trash", Gio.ThemedIcon.new("user-trash"),
-                          lambda: (os.makedirs(trash_dir, exist_ok=True),
-                                   self.launch(["nebula-files", trash_dir])), None)
-        if self.live and shutil.which("calamares"):
-            self.desktop_tile("Install NebulaOS", Gio.ThemedIcon.new("system-software-install"),
-                              lambda: self.launch(["sudo", "-E", "calamares"]), None)
-        for name in names[:80]:
-            path = os.path.join(folder, name)
-            menu = [("Open", lambda p=path: nc.open_path(p)),
-                    ("Rename", lambda p=path: self.rename_item(p)),
-                    ("Move to Trash", lambda p=path: nc.trash(p))]
-            title, gicon = name, nc.file_gicon(path)
-            if name.endswith(".desktop"):
-                try:
-                    info = Gio.DesktopAppInfo.new_from_filename(path)
-                except TypeError:
-                    info = None
-                if info:
-                    title, gicon = info.get_display_name(), info.get_icon()
-            self.desktop_tile(title, gicon, lambda p=path: nc.open_path(p), menu)
-        return False
-
     def new_desktop_folder(self):
         def make(name):
             try:
@@ -610,13 +511,7 @@ class Shell(Gtk.Application):
         nc.ask(self, "Rename", "New name", apply, os.path.basename(path))
 
     def add_to_desktop(self, info):
-        source = info.get_filename()
-        if source:
-            try:
-                os.makedirs(self.desktop_dir(), exist_ok=True)
-                os.symlink(source, nc.free_path(self.desktop_dir(), os.path.basename(source)))
-            except OSError:
-                pass
+        nc.add_to_desktop(info, self.desktop_dir())
 
     def tile_menu(self, widget, info):
         app_id = (info.get_id() or "")[:-8]
@@ -647,64 +542,109 @@ class Shell(Gtk.Application):
 
     # ---- taskbar --------------------------------------------------------
     def build_bar(self):
+        conf = nc.load_settings()
+        side = conf["bar_position"]
+        self.vertical = side in ("Left", "Right")
+        way = Gtk.Orientation.VERTICAL if self.vertical else Gtk.Orientation.HORIZONTAL
+        edges = {"Top": Layer.Edge.TOP, "Bottom": Layer.Edge.BOTTOM,
+                 "Left": Layer.Edge.LEFT, "Right": Layer.Edge.RIGHT}
+        self.bar_edge = edges.get(side, Layer.Edge.BOTTOM)
+        ends = (Layer.Edge.TOP, Layer.Edge.BOTTOM) if self.vertical else (Layer.Edge.LEFT, Layer.Edge.RIGHT)
+        self.bar_anchors = (self.bar_edge,) + ends
+
         win = Gtk.Window(application=self)
         win.add_css_class("nebula")
         Layer.init_for_window(win)
         Layer.set_namespace(win, "nebula-bar")
         Layer.set_layer(win, Layer.Layer.TOP)
-        conf = nc.load_settings()
-        self.bar_edge = Layer.Edge.TOP if conf["bar_position"] == "Top" else Layer.Edge.BOTTOM
-        for edge in (self.bar_edge, Layer.Edge.LEFT, Layer.Edge.RIGHT):
+        for edge in self.bar_anchors:
             Layer.set_anchor(win, edge, True)
             Layer.set_margin(win, edge, GAP)
-        Layer.auto_exclusive_zone_enable(win)
+        self.autohide = conf["bar_autohide"]
+        if self.autohide:
+            Layer.set_exclusive_zone(win, 0)
+        else:
+            Layer.auto_exclusive_zone_enable(win)
 
-        bar = Gtk.CenterBox()
+        bar = Gtk.CenterBox(orientation=way)
         bar.add_css_class("bar")
-        bar.set_size_request(-1, {"Compact": 36, "Large": 60}.get(conf["bar_size"], BAR_HEIGHT - 12))
+        if self.vertical:
+            bar.add_css_class("side")
+        thickness = {"Compact": 36, "Large": 60}.get(conf["bar_size"], BAR_HEIGHT - 12)
+        bar.set_size_request(thickness if self.vertical else -1, -1 if self.vertical else thickness)
         if conf["bar_glass"]:
             bar.add_css_class("glass")
 
-        left = Gtk.Box(spacing=6)
-        left.append(button(conf["start_text"][:20] or "Nebula", lambda: self.toggle(self.menu), "Start menu", "start"))
-        self.pinned_box = Gtk.Box(spacing=4)
-        left.append(self.pinned_box)
+        items = {}
+        start_text = "\u2726" if self.vertical else conf["start_text"][:20] or "Nebula"
+        items["start"] = button(start_text, lambda: self.toggle(self.menu), "Start menu", "start")
+        self.pinned_box = items["pinned"] = Gtk.Box(orientation=way, spacing=4)
         self.fill_pinned()
-        bar.set_start_widget(left)
+        self.task_box = items["tasks"] = Gtk.Box(orientation=way, spacing=6)
 
-        self.task_box = Gtk.Box(spacing=6)
-        bar.set_center_widget(self.task_box)
-
-        right = Gtk.Box(spacing=6)
-        self.pet = button("(^-^)", self.pet_clicked, "Nova", "pet")
+        self.pet = items["pet"] = button("^-^" if self.vertical else "(^-^)", self.pet_clicked, "Nova", "pet")
         self.pet.set_visible(conf["pet"])
-        right.append(self.pet)
         self.media_label = label("Music", "dim", chars=18)
-        chip = Gtk.Box(spacing=6)
+        chip = Gtk.Box(spacing=6, halign=Gtk.Align.CENTER)
         chip.append(icon("audio-x-generic-symbolic", 16))
         chip.append(self.media_label)
-        right.append(button(chip, lambda: self.toggle(self.music), "Music player"))
+        self.media_label.set_visible(not self.vertical)
+        items["music"] = button(chip, lambda: self.toggle(self.music), "Music player")
 
-        self.stat_label = label("CPU 0%\nRAM 0%", "stat")
-        right.append(button(self.stat_label, lambda: self.toggle(self.monitor), "Live system monitor"))
+        self.stat_label = label("CPU 0%\nRAM 0%", "stat", xalign=0.5)
+        items["stats"] = button(self.stat_label, lambda: self.toggle(self.monitor), "Live system monitor")
 
-        tray = Gtk.Box(spacing=10)
+        tray = Gtk.Box(orientation=way, spacing=10, halign=Gtk.Align.CENTER)
         self.wifi_icon = icon("network-wireless-symbolic", 18)
         self.bt_icon = icon("bluetooth-active-symbolic", 18)
         self.vol_icon = icon("audio-volume-high-symbolic", 18)
         self.bat_label = label("", "stat")
         for widget in (self.wifi_icon, self.bt_icon, self.vol_icon, self.bat_label):
             tray.append(widget)
-        right.append(button(tray, lambda: self.toggle(self.quick), "Wi-Fi, Bluetooth, sound and power"))
+        items["tray"] = button(tray, lambda: self.toggle(self.quick), "Wi-Fi, Bluetooth, sound and power")
+        self.clock = items["clock"] = label("", "clock", xalign=0.5)
 
-        self.clock = label("", "clock", xalign=0.5)
-        right.append(self.clock)
-        bar.set_end_widget(right)
+        zones = {name: Gtk.Box(orientation=way, spacing=6) for name in ("Start", "Middle", "End")}
+        for name, zone in nc.bar_layout(conf):
+            if zone in zones:
+                zones[zone].append(items[name])
+        bar.set_start_widget(zones["Start"])
+        bar.set_center_widget(zones["Middle"])
+        bar.set_end_widget(zones["End"])
 
         self.bar_window, self.bar = win, bar
         self.docked = False
         win.set_child(bar)
         win.present()
+
+        if self.autohide:
+            motion = Gtk.EventControllerMotion()
+            motion.connect("enter", lambda *_: self.slide_bar(False))
+            motion.connect("leave", lambda *_: self.hide_bar_soon())
+            win.add_controller(motion)
+            self.hide_bar_soon(2500)
+
+    def hide_bar_soon(self, delay=800):
+        if self.hide_source:
+            GLib.source_remove(self.hide_source)
+        self.hide_source = GLib.timeout_add(delay, self.hide_bar)
+
+    def hide_bar(self):
+        if any(p.visible() for p in (self.menu, self.quick, self.monitor, self.music)):
+            return True  # try again while a panel is open
+        self.hide_source = 0
+        self.slide_bar(True)
+        return False
+
+    def slide_bar(self, hidden):
+        """Tuck an auto-hiding taskbar off the edge, leaving a sliver to point at."""
+        if not self.autohide:
+            return
+        if not hidden and self.hide_source:
+            GLib.source_remove(self.hide_source)
+            self.hide_source = 0
+        size = self.bar.get_width() if self.vertical else self.bar.get_height()
+        Layer.set_margin(self.bar_window, self.bar_edge, -max(size - 3, 0) if hidden else GAP)
 
     # ---- start menu -----------------------------------------------------
     def build_menu(self):
@@ -767,6 +707,9 @@ class Shell(Gtk.Application):
         self.folder = None
         self.search.set_text("")
         self.show_answer()
+        columns = min(max(nc.load_settings()["menu_columns"], 4), 6)
+        self.grid.set_min_children_per_line(columns)
+        self.grid.set_max_children_per_line(columns)
         self.fill_menu()
         self.search.grab_focus()
 
@@ -1107,6 +1050,8 @@ class Shell(Gtk.Application):
         )
         song = data["song"].strip(" -")
         self.media_label.set_text(song if data["play"] in ("Playing", "Paused") and song else "Music")
+        if "song" in self.parts:
+            self.parts["song"].set_text(song if data["play"] in ("Playing", "Paused") and song else "Nothing playing")
         return False
 
     # ---- running apps ---------------------------------------------------
@@ -1149,9 +1094,11 @@ class Shell(Gtk.Application):
 
     def dock(self, flush):
         """Pin the taskbar flat to the screen edge while a window fills the screen."""
+        if self.autohide:
+            return False
         if flush != self.docked:
             self.docked = flush
-            for edge in (self.bar_edge, Layer.Edge.LEFT, Layer.Edge.RIGHT):
+            for edge in self.bar_anchors:
                 Layer.set_margin(self.bar_window, edge, 0 if flush else GAP)
             if flush:
                 self.bar.add_css_class("docked")
@@ -1253,6 +1200,7 @@ class Shell(Gtk.Application):
     def media(self, *what):
         spawn(["playerctl"] + list(what))
         GLib.timeout_add(250, lambda: self.poll_music() and False)
+        GLib.timeout_add(600, lambda: self.poll_status() and False)
 
     def cycle_loop(self):
         following = {"None": "Playlist", "Playlist": "Track", "Track": "None"}
@@ -1357,20 +1305,25 @@ class Shell(Gtk.Application):
             cpu, mem, speed, disk = self.stats.sample()
         except (OSError, ValueError, IndexError):
             return True
-        self.stat_label.set_text("CPU %d%%\nRAM %d%%" % (cpu * 100, mem * 100))
+        self.stat_label.set_text(("C%d\nR%d" if self.vertical else "CPU %d%%\nRAM %d%%") % (cpu * 100, mem * 100))
         for (name, text, meter), value in zip(self.meters, (cpu, mem, disk)):
             text.set_text("%s  %d%%" % (name, value * 100))
             meter.set_fraction(value)
         self.speed_label.set_text("Download  %.0f KB/s" % (speed / 1024))
         if self.monitor.visible():
             self.graph.queue_draw()
-        self.clock.set_text(time.strftime("%H:%M\n%d %b" if self.settings["clock_24h"] else "%I:%M %p\n%d %b"))
-        self.stat_label.get_parent().set_visible(self.settings["show_stats"])
+        day_clock = self.settings["clock_24h"]
+        if self.vertical:
+            text = time.strftime("%H\n%M" if day_clock else "%I\n%M")
+        else:
+            text = time.strftime("%H:%M" if day_clock else "%I:%M %p")
+        if self.settings["clock_date"]:
+            text += time.strftime("\n%d\n%b" if self.vertical else "\n%d %b")
+        self.clock.set_text(text)
+        if self.stat_label.get_parent():  # hidden items are not on the taskbar
+            self.stat_label.get_parent().set_visible(self.settings["show_stats"])
         self.clock.set_justify(Gtk.Justification.CENTER)
-        self.big_clock.set_text(time.strftime("%H:%M" if self.settings["clock_24h"] else "%I:%M %p"))
-        hour = time.localtime().tm_hour
-        self.greeting.set_text(("Good morning" if 5 <= hour < 12 else "Good afternoon" if 12 <= hour < 18 else "Good evening")
-                               + " \u00b7 " + time.strftime("%A %d %B"))
+        self.update_widgets(cpu, mem, disk)
         self.update_pet(cpu)
         return True
 

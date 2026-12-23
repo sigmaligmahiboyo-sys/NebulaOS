@@ -63,7 +63,8 @@ class Settings(Gtk.ApplicationWindow):
         sidebar.set_size_request(180, -1)
         self.unbuilt = {}
         for name, title, builder in (("look", "Appearance", self.page_look),
-                                     ("taskbar", "Taskbar and desktop", self.page_taskbar),
+                                     ("taskbar", "Taskbar", self.page_taskbar),
+                                     ("desktop", "Desktop and widgets", self.page_desktop),
                                      ("windows", "Windows and effects", self.page_windows),
                                      ("display", "Display", self.page_display),
                                      ("network", "Wi-Fi and network", self.page_network),
@@ -136,6 +137,11 @@ class Settings(Gtk.ApplicationWindow):
         picker.connect("notify::rgba", custom)
         self.row(box, "Your own accent colour", picker)
 
+        def text_size(name):
+            nc.set_setting("text_size", name)
+            nc.spawn(["gsettings", "set", "org.gnome.desktop.interface", "text-scaling-factor", str(nc.TEXT_SIZES[name])])
+        self.dropdown(box, "Text size", list(nc.TEXT_SIZES), data["text_size"], text_size)
+
         box.append(nc.label("Vibes: one click changes the whole look", "title"))
         vibes = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=5, min_children_per_line=3)
         for name in extras.VIBES:
@@ -183,19 +189,34 @@ class Settings(Gtk.ApplicationWindow):
 
     def page_taskbar(self, box):
         data = nc.load_settings()
-        self.dropdown(box, "Taskbar position", ["Bottom", "Top"], data["bar_position"], lambda v: nc.set_setting("bar_position", v))
-        self.dropdown(box, "Taskbar size", ["Compact", "Normal", "Large"], data["bar_size"], lambda v: nc.set_setting("bar_size", v))
-        self.switch(box, "See-through taskbar", data["bar_glass"], lambda v: nc.set_setting("bar_glass", v))
+        def setting(key):
+            return lambda v: nc.set_setting(key, v)
+        self.dropdown(box, "Taskbar position", ["Bottom", "Top", "Left", "Right"], data["bar_position"], setting("bar_position"))
+        self.dropdown(box, "Taskbar size", ["Compact", "Normal", "Large"], data["bar_size"], setting("bar_size"))
+        self.switch(box, "Hide the taskbar until you point at the edge", data["bar_autohide"], setting("bar_autohide"))
+        self.switch(box, "See-through taskbar", data["bar_glass"], setting("bar_glass"))
         entry = Gtk.Entry(text=data["start_text"], max_length=20)
         entry.connect("activate", lambda e: nc.set_setting("start_text", e.get_text()))
         self.row(box, "Start button text (press Enter)", entry)
-        self.switch(box, "Taskbar pet", data["pet"], lambda v: nc.set_setting("pet", v))
-        self.dropdown(box, "Which pet", list(extras.PETS), data["pet_kind"], lambda v: nc.set_setting("pet_kind", v))
-        self.switch(box, "Desktop widgets (clock and sticky note)", data["widgets"], lambda v: nc.set_setting("widgets", v))
-        self.switch(box, "Animations", data["animations"], lambda v: nc.set_setting("animations", v))
-        self.switch(box, "Desktop icons", data["desktop_icons"], lambda v: nc.set_setting("desktop_icons", v))
-        self.switch(box, "24-hour clock", data["clock_24h"], lambda v: nc.set_setting("clock_24h", v))
-        self.switch(box, "CPU and memory meter", data["show_stats"], lambda v: nc.set_setting("show_stats", v))
+        self.dropdown(box, "Start menu columns", ["4", "5", "6"], str(data["menu_columns"]),
+                      lambda v: nc.set_setting("menu_columns", int(v)))
+        self.switch(box, "Taskbar pet", data["pet"], setting("pet"))
+        self.dropdown(box, "Which pet", list(extras.PETS), data["pet_kind"], setting("pet_kind"))
+        self.switch(box, "Animations", data["animations"], setting("animations"))
+        self.switch(box, "24-hour clock", data["clock_24h"], setting("clock_24h"))
+        self.switch(box, "Date under the clock", data["clock_date"], setting("clock_date"))
+        self.switch(box, "CPU and memory meter", data["show_stats"], setting("show_stats"))
+
+        box.append(nc.label("Where things sit", "title"))
+        box.append(nc.label("Start is the left or top end of the taskbar, End is the right or bottom.", "dim"))
+        self.arrange_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.append(self.arrange_box)
+        self.fill_arrangement()
+
+        def reset():
+            nc.set_setting("bar_layout", [list(e) for e in nc.DEFAULTS["bar_layout"]])
+            self.fill_arrangement()
+        box.append(nc.button("Put everything back", reset))
         box.append(nc.label("Pinned apps", "title"))
         self.pins = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         box.append(self.pins)
@@ -209,6 +230,72 @@ class Settings(Gtk.ApplicationWindow):
             line.append(nc.button("Pin this app", lambda: self.pin(apps[drop.get_selected()].get_id()[:-8]),
                                   css="accent"))
             box.append(line)
+
+    def fill_arrangement(self):
+        nc.clear(self.arrange_box)
+        layout = nc.bar_layout(nc.load_settings())
+        for name, zone in layout:
+            zones = ["Start", "Middle", "End"] + ([] if name == "start" else ["Hidden"])
+            drop = Gtk.DropDown.new_from_strings(zones)
+            drop.set_selected(zones.index(zone))
+            drop.connect("notify::selected", lambda d, _p, n=name, z=zones: self.move_item(n, z[d.get_selected()]))
+            controls = Gtk.Box(spacing=6)
+            controls.append(drop)
+            for symbol, step in (("go-up-symbolic", -1), ("go-down-symbolic", 1)):
+                controls.append(nc.button(nc.icon(symbol, 14), lambda n=name, s=step: self.shift_item(n, s)))
+            self.row(self.arrange_box, nc.BAR_ITEMS[name], controls)
+
+    def move_item(self, name, zone):
+        layout = nc.bar_layout(nc.load_settings())
+        nc.set_setting("bar_layout", [[n, zone if n == name else z] for n, z in layout])
+
+    def shift_item(self, name, step):
+        layout = nc.bar_layout(nc.load_settings())
+        index = next(i for i, e in enumerate(layout) if e[0] == name)
+        if 0 <= index + step < len(layout):
+            layout[index], layout[index + step] = layout[index + step], layout[index]
+            nc.set_setting("bar_layout", layout)
+            GLib.idle_add(self.fill_arrangement)
+
+    def page_desktop(self, box):
+        data = nc.load_settings()
+
+        def setting(key):
+            return lambda v: nc.set_setting(key, v)
+        self.switch(box, "Desktop icons", data["desktop_icons"], setting("desktop_icons"))
+        self.switch(box, "Home icon", data["desk_home"], setting("desk_home"))
+        self.switch(box, "Trash icon", data["desk_trash"], setting("desk_trash"))
+        self.dropdown(box, "Icon size", list(nc.ICON_SIZES), data["desk_icon_size"], setting("desk_icon_size"))
+        self.switch(box, "Lock icons and widgets in place", data["desk_locked"], setting("desk_locked"))
+        self.row(box, "Put icons and widgets back in order", nc.button(
+            "Tidy up", lambda: nc.set_setting("layout_reset", nc.load_settings()["layout_reset"] + 1)))
+
+        apps = sorted((a for a in Gio.AppInfo.get_all() if a.should_show() and a.get_id()),
+                      key=lambda a: a.get_display_name().lower())
+        if apps:
+            drop = Gtk.DropDown.new_from_strings([a.get_display_name() for a in apps])
+            drop.set_enable_search(True)
+            drop.set_expression(Gtk.PropertyExpression.new(Gtk.StringObject, None, "string"))
+            controls = Gtk.Box(spacing=8)
+            controls.append(drop)
+            controls.append(nc.button("Add", lambda: nc.add_to_desktop(apps[drop.get_selected()]), css="accent"))
+            self.row(box, "Add an app icon", controls)
+
+        box.append(nc.label("Widgets", "title"))
+        box.append(nc.label("Drag them around the desktop. Right-click one to remove it.", "dim"))
+        self.switch(box, "Show widgets", data["widgets"], setting("widgets"))
+
+        def toggle(name, on):
+            chosen = [n for n in nc.load_settings()["widget_list"] if n != name]
+            nc.set_setting("widget_list", chosen + [name] if on else chosen)
+        for name, title in nc.WIDGETS.items():
+            self.switch(box, title, name in data["widget_list"], lambda on, n=name: toggle(n, on))
+        self.dropdown(box, "Widget style", ["Dark", "Glass", "Clear"], data["widget_style"], setting("widget_style"))
+        city = Gtk.Entry(text=data["weather_city"], placeholder_text="Your city", max_length=60)
+        city.connect("activate", lambda e: nc.set_setting("weather_city", e.get_text().strip()))
+        self.row(box, "Weather city (press Enter)", city)
+        self.dropdown(box, "Temperature", ["Celsius", "Fahrenheit"], data["weather_unit"], setting("weather_unit"))
+        box.append(nc.label("The weather widget sends the city name to open-meteo.com to get the forecast.", "dim"))
 
     def pin(self, app_id):
         pinned = nc.load_settings()["pinned"]

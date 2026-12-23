@@ -38,6 +38,10 @@ A friendly Linux distro (Debian 13 + Nebula DE) you build from GitHub with no se
 
 The installer has pages for your look, taskbar layout, more desktops (KDE Plasma, GNOME, Xfce and others) and extra apps. Click items to tick them. Desktops and apps are downloaded while installing, so they need internet, and several desktops need a bigger disk (give a VM 40 GB). Pick your desktop on the login screen.
 
+## Make the desktop yours
+
+Drag icons and widgets anywhere. Right-click the desktop to add widgets (clock, sticky note, system monitor, music, weather, calendar), or right-click a widget to remove it. In Settings you can put the taskbar on any side, hide it, and choose where each part of it sits.
+
 ## Customize
 
 - Apps: add package names to `config/package-lists/nebulaos.list.chroot`.

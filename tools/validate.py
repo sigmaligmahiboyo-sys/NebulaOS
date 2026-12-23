@@ -9,6 +9,7 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 
 REQUIRED = [
+    "config/includes.chroot/usr/local/lib/nebulaos/nebula_desk.py",
     "config/includes.chroot/usr/local/lib/nebulaos/calamares-job.py",
     "config/includes.chroot/usr/local/lib/nebulaos/install-extras.py",
     "config/includes.chroot/usr/local/bin/nebulaos-firstrun",
@@ -99,7 +100,8 @@ if wf.is_file():
         check(False, "workflow YAML parses: " + str(err))
 
 # Python compiles
-for py_rel in ("config/includes.chroot/usr/local/lib/nebulaos/calamares-job.py",
+for py_rel in ("config/includes.chroot/usr/local/lib/nebulaos/nebula_desk.py",
+               "config/includes.chroot/usr/local/lib/nebulaos/calamares-job.py",
                "config/includes.chroot/usr/local/lib/nebulaos/install-extras.py",
                "config/includes.chroot/usr/local/bin/nebulaos-firstrun",
                "config/includes.chroot/usr/local/bin/nebula-stars",
