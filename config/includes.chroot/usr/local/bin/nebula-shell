@@ -91,6 +91,14 @@ ANIMATION_CSS = """
 .nebula button image { transition: transform 120ms ease; }
 """
 
+# without 3D every moving pixel is drawn by the processor, so keep it tiny
+LIGHT_ANIMATION_CSS = """
+@keyframes nebula-fade { from { opacity: 0.4; } to { opacity: 1; } }
+.popup.opening { animation: nebula-fade 90ms ease-out; }
+.nebula button.bounce image { opacity: 0.55; }
+.nebula button { transition: none; }
+"""
+
 
 def run(cmd, timeout=4):
     """Run a command and return its output, or '' if it fails or is missing."""
@@ -212,7 +220,7 @@ class Popup:
 
         self.revealer = Gtk.Revealer(child=self.box)
         self.revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_UP)
-        self.revealer.set_transition_duration(130 if nc.LIGHT else 220)
+        self.revealer.set_transition_duration(0 if nc.LIGHT else 200)
         self.revealer.set_halign(align)
         self.revealer.set_valign(Gtk.Align.END)
         self.revealer.set_margin_bottom(GAP)
@@ -256,7 +264,7 @@ class Popup:
         if not nc.load_settings()["animations"]:
             self.revealer.set_transition_duration(0)
         else:
-            self.revealer.set_transition_duration(130 if nc.LIGHT else 220)
+            self.revealer.set_transition_duration(0 if nc.LIGHT else 200)
         if self.on_show:
             self.on_show()
 
@@ -264,7 +272,7 @@ class Popup:
         if not self.win.get_visible():
             return
         self.revealer.set_reveal_child(False)
-        GLib.timeout_add(240, self.finish_hide)
+        GLib.timeout_add(self.revealer.get_transition_duration() + 10, self.finish_hide)
 
     def finish_hide(self):
         if not self.revealer.get_reveal_child():
@@ -279,6 +287,9 @@ class Shell(Gtk.Application):
         self.live = is_live()
         self.tasks_state = None
         self.tasks_busy = False
+        self.refresh_source = 0
+        self.windows = None
+        self.menu_key = None
         self.status_busy = False
         self.setting_volume = False
         self.volume_source = 0
@@ -319,7 +330,7 @@ class Shell(Gtk.Application):
         self.poll_tasks()
         self.poll_status()
         GLib.timeout_add_seconds(2, self.tick)
-        GLib.timeout_add(2000 if nc.LIGHT else 1200, self.poll_tasks)
+        GLib.timeout_add(5000 if self.windows else 1500, self.poll_tasks)
         GLib.timeout_add_seconds(6, self.poll_status)
         GLib.timeout_add_seconds(1, self.poll_music)
 
@@ -331,7 +342,7 @@ class Shell(Gtk.Application):
         if nc.LIGHT:
             css = css.replace("transition: background 180ms ease, padding 180ms ease;", "transition: background 100ms ease;")
         if nc.load_settings()["animations"]:
-            css += ANIMATION_CSS
+            css += LIGHT_ANIMATION_CSS if nc.LIGHT else ANIMATION_CSS
         nc.apply_css(css, "shell")
         nc.apply_css(nc.BASE_CSS, "app")
 
@@ -801,12 +812,17 @@ class Shell(Gtk.Application):
         return {(a.get_id() or a.get_display_name())[:-8]: a for a in apps}
 
     def fill_menu(self):
-        nc.clear_grid(self.grid)
         apps = self.installed_apps()
         folders = nc.load_settings()["folders"]
         if self.folder not in folders:
             self.folder = None
         self.searching = bool(self.search.get_text().strip())
+        key = (tuple(apps), repr(folders), self.folder, self.searching)
+        if key == self.menu_key:
+            self.grid.invalidate_filter()
+            return
+        self.menu_key = key
+        nc.clear_grid(self.grid)
         self.folder_bar.set_visible(bool(self.folder) and not self.searching)
         self.folder_title.set_text(self.folder or "")
         if self.searching:
@@ -1112,12 +1128,24 @@ class Shell(Gtk.Application):
     def watch_windows(self):
         """Ask the window manager to tell us when a window fills the screen."""
         try:
-            self.windows = nebula_windows.Windows(self.dock)
+            self.windows = nebula_windows.Windows(self.dock, self.windows_changed)
         except (OSError, KeyError):
             return
         GLib.io_add_watch(self.windows.fileno(), GLib.PRIORITY_DEFAULT,
                           GLib.IOCondition.IN | GLib.IOCondition.HUP,
                           lambda *_: self.windows.read())
+
+    def windows_changed(self):
+        """Refresh the taskbar at once; several messages in a row count as one."""
+        if not self.refresh_source:
+            self.refresh_source = GLib.timeout_add(50, self.refresh_tasks)
+
+    def refresh_tasks(self):
+        if self.tasks_busy:
+            return True
+        self.refresh_source = 0
+        self.poll_tasks()
+        return False
 
     def dock(self, flush):
         """Pin the taskbar flat to the screen edge while a window fills the screen."""

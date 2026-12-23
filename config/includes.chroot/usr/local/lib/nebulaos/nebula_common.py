@@ -17,6 +17,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 CONFIG_DIR = os.path.join(GLib.get_user_config_dir(), "nebula")
 SETTINGS_FILE = os.path.join(CONFIG_DIR, "settings.json")
 DEFAULT_WALLPAPER = "/usr/share/backgrounds/nebulaos/nebula.png"
+LIGHT = os.environ.get("NEBULA_LIGHT") == "1"
 
 DEFAULTS = {
     "pinned": [
@@ -139,12 +140,12 @@ def apply_css(css, key="app"):
         Gtk.StyleContext.remove_provider_for_display(display, _providers[key])
     provider = Gtk.CssProvider()
     moving = load_settings()["animations"]
-    if key == "app" and moving:
+    if key == "app" and moving and not LIGHT:
         css += ("@keyframes nebula-in { from { opacity: 0; } to { opacity: 1; } }\n"
                 "window.nebula-app > box, window.nebula-app > notebook { animation: nebula-in 160ms ease-out; }\n")
     if key == "app":
         css += MENU_CSS
-        if moving:
+        if moving and not LIGHT:
             css += ("@keyframes nebula-menu { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: scale(1); } }\n"
                     "popover.menu-nebula > contents { animation: nebula-menu 140ms cubic-bezier(0.2, 0.9, 0.3, 1.2); }\n")
     provider.load_from_data(themed(css).encode())
@@ -262,6 +263,32 @@ popover.menu-nebula button.danger:hover { background: #e5486d; color: #ffffff; }
 popover.menu-nebula separator { background: alpha(@A1, 0.35); margin: 3px 8px; min-height: 1px; }
 popover.menu modelbutton { border-radius: 10px; padding: 6px 12px; }
 popover.menu modelbutton:hover { background: alpha(@A1, 0.55); }
+
+window.nebula-app dropdown > button, window.nebula-app colorbutton > button {
+  background: #221d40; border: 1px solid alpha(@A1, 0.55); border-radius: 12px; padding: 6px 12px; min-height: 22px;
+}
+window.nebula-app dropdown > button:hover, window.nebula-app dropdown > button:checked { background: #2c2554; border-color: @A2; }
+window.nebula-app popover > arrow { background: transparent; border: none; min-width: 0; min-height: 0; }
+window.nebula-app popover:not(.menu-nebula):not(.menu) > contents {
+  background: #17132e; color: #eceaff; padding: 6px; border-radius: 14px;
+  border: 1px solid alpha(@A1, 0.65); box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+}
+window.nebula-app popover listview { background: transparent; color: #eceaff; }
+window.nebula-app popover listview > row { border-radius: 9px; padding: 8px 12px; margin: 1px 0; min-height: 0; }
+window.nebula-app popover listview > row:hover { background: alpha(@A1, 0.35); }
+window.nebula-app popover listview > row:selected { background: alpha(@A1, 0.65); color: #ffffff; }
+window.nebula-app popover entry { margin-bottom: 6px; border-radius: 10px; }
+window.nebula-app entry { border: 1px solid alpha(@A1, 0.45); padding: 4px 12px; box-shadow: none; }
+window.nebula-app entry:focus-within { border-color: @A2; outline: none; }
+window.nebula-app switch { background: #2b2650; border-radius: 99px; }
+window.nebula-app switch:checked { background: @A1; }
+window.nebula-app switch > slider { background: #ffffff; border-radius: 99px; box-shadow: none; }
+window.nebula-app scale > trough { background: #2b2650; border-radius: 99px; min-height: 6px; }
+window.nebula-app scale > trough > highlight { background: linear-gradient(90deg, @A1, @A2); border-radius: 99px; }
+window.nebula-app scale > trough > slider { background: #ffffff; min-width: 16px; min-height: 16px; box-shadow: none; }
+window.nebula-app scrollbar { background: transparent; border: none; }
+window.nebula-app scrollbar slider { background: alpha(@A1, 0.55); border-radius: 99px; min-width: 5px; min-height: 5px; }
+tooltip { background: #17132e; color: #eceaff; border: 1px solid alpha(@A1, 0.65); border-radius: 10px; box-shadow: none; }
 """
 
 MENU_ICONS = (
@@ -415,8 +442,6 @@ def open_path(path):
     else:
         spawn(["xdg-open", path])
 
-
-LIGHT = os.environ.get("NEBULA_LIGHT") == "1"
 
 
 def human_size(size):

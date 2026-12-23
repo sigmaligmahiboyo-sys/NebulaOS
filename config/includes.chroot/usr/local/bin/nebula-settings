@@ -11,7 +11,7 @@ import sys
 sys.path.insert(0, "/usr/local/lib/nebulaos")
 import nebula_common as nc  # noqa: E402
 import nebula_extras as extras  # noqa: E402
-from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+from gi.repository import GLib, Gdk, GdkPixbuf, Gio, Gtk  # noqa: E402
 
 WAYFIRE_INI = os.path.join(nc.CONFIG_DIR, "wayfire.ini")
 WALLPAPER_DIRS = ("/usr/share/backgrounds", os.path.expanduser("~/Pictures"))
@@ -61,6 +61,7 @@ class Settings(Gtk.ApplicationWindow):
         sidebar = Gtk.StackSidebar(stack=self.stack)
         sidebar.add_css_class("sidebar")
         sidebar.set_size_request(180, -1)
+        self.unbuilt = {}
         for name, title, builder in (("look", "Appearance", self.page_look),
                                      ("taskbar", "Taskbar and desktop", self.page_taskbar),
                                      ("windows", "Windows and effects", self.page_windows),
@@ -75,7 +76,7 @@ class Settings(Gtk.ApplicationWindow):
             for edge in ("top", "bottom", "start", "end"):
                 getattr(box, "set_margin_" + edge)(18)
             box.append(nc.label(title, "title"))
-            builder(box)
+            self.unbuilt[name] = (builder, box)
             self.stack.add_titled(Gtk.ScrolledWindow(child=box), name, title)
         body = Gtk.Box()
         body.append(sidebar)
@@ -83,6 +84,14 @@ class Settings(Gtk.ApplicationWindow):
         self.set_child(body)
         if self.stack.get_child_by_name(page):
             self.stack.set_visible_child_name(page)
+        self.build_visible()
+        self.stack.connect("notify::visible-child-name", lambda *_: self.build_visible())
+
+    def build_visible(self):
+        """Fill a page the first time it is looked at, so the window opens quickly."""
+        entry = self.unbuilt.pop(self.stack.get_visible_child_name(), None)
+        if entry:
+            entry[0](entry[1])
 
     def row(self, box, title, widget):
         line = Gtk.Box(spacing=12)
@@ -142,8 +151,10 @@ class Settings(Gtk.ApplicationWindow):
                           if f.lower().endswith((".png", ".jpg", ".jpeg"))]
                 if len(found) > 40:
                     break
+        waiting = []
         for path in found[:40]:
-            picture = Gtk.Picture.new_for_filename(path)
+            picture = Gtk.Picture()
+            waiting.append((path, picture))
             picture.set_content_fit(Gtk.ContentFit.COVER)
             picture.set_size_request(150, 90)
             picture.set_can_shrink(True)
@@ -151,6 +162,18 @@ class Settings(Gtk.ApplicationWindow):
             picture.set_halign(Gtk.Align.CENTER)
             flow.append(nc.button(picture, lambda p=path: nc.set_setting("wallpaper", p), os.path.basename(path)))
         box.append(flow)
+
+        def load_next():
+            if not waiting:
+                return False
+            path, picture = waiting.pop(0)
+            try:
+                small = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 300, -1, True)
+                picture.set_paintable(Gdk.Texture.new_for_pixbuf(small))
+            except GLib.Error:
+                pass
+            return True
+        GLib.idle_add(load_next)
 
     def vibe(self, name):
         def work():
@@ -398,8 +421,14 @@ class Settings(Gtk.ApplicationWindow):
                     message.set_text("Search finished")
             self.fetch(work, show)
 
-        self.switch(box, "Bluetooth", "Powered: yes" in nc.run(["bluetoothctl", "show"], timeout=2),
-                    lambda v: self.command(["bluetoothctl", "power", "on" if v else "off"], message))
+        toggle = Gtk.Switch()
+        self.row(box, "Bluetooth", toggle)
+
+        def powered(out):
+            toggle.set_active("Powered: yes" in out)
+            toggle.connect("notify::active", lambda s, _p: self.command(
+                ["bluetoothctl", "power", "on" if s.get_active() else "off"], message))
+        self.fetch(lambda: nc.run(["bluetoothctl", "show"], timeout=2), powered)
         self.row(box, "Nearby devices", nc.button("Search", lambda: refresh(True), css="accent"))
         box.append(message)
         box.append(found)

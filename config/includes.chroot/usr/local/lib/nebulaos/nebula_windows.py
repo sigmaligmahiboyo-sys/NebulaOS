@@ -19,9 +19,10 @@ def _string(text):
 
 
 class Windows:
-    def __init__(self, on_change):
+    def __init__(self, on_change, on_event=None):
         """on_change(True) while a maximised or fullscreen window is showing."""
         self.on_change = on_change
+        self.on_event = on_event
         self.states = {}
         self.pending = {}
         self.big = False
@@ -89,6 +90,8 @@ class Windows:
                 self._update()
 
     def _update(self):
+        if self.on_event:
+            self.on_event()
         big = any(MINIMIZED not in state and (MAXIMIZED in state or FULLSCREEN in state)
                   for state in self.states.values())
         if big != self.big:
