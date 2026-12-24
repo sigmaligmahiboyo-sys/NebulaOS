@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NebulaOS</title>
+<meta name="description" content="A friendly Linux system you can use without the terminal.">
+<link rel="icon" href="img/logo.svg" type="image/svg+xml">
+<style>
+  :root { --bg: #0b0920; --card: #17132f; --line: #33296a; --text: #eceaff; --dim: #a7a2d0; --a: #7c3aed; --b: #22d3ee; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body { background: var(--bg); color: var(--text); font: 17px/1.6 system-ui, "Noto Sans", sans-serif; }
+  .wrap { width: min(1040px, 100% - 32px); margin: 0 auto; }
+  nav { position: sticky; top: 0; background: rgba(11, 9, 32, .9); border-bottom: 1px solid var(--line); z-index: 2; }
+  nav .wrap { display: flex; align-items: center; gap: 20px; padding: 12px 0; flex-wrap: wrap; }
+  nav img { width: 34px; height: 34px; }
+  nav strong { margin-right: auto; }
+  a { color: var(--b); }
+  nav a { color: var(--dim); text-decoration: none; }
+  nav a:hover { color: var(--text); }
+  header { text-align: center; padding: 72px 0 40px; background: radial-gradient(900px 420px at 50% 0, rgba(124, 58, 237, .35), transparent); }
+  header img { width: 110px; height: 110px; }
+  h1 { font-size: clamp(40px, 8vw, 72px); line-height: 1.1; margin: 12px 0; }
+  h2 { font-size: 30px; margin-bottom: 20px; }
+  p.lead { color: var(--dim); max-width: 560px; margin: 0 auto 28px; }
+  .button { display: inline-block; padding: 12px 24px; border-radius: 99px; text-decoration: none; font-weight: 700;
+            color: #fff; background: linear-gradient(120deg, var(--a), #2563eb); margin: 6px; }
+  .button.plain { background: var(--card); border: 1px solid var(--line); }
+  section { padding: 56px 0; }
+  .shot { width: 100%; height: auto; border-radius: 16px; border: 1px solid var(--line); display: block; }
+  .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 20px; }
+  .card h3 { margin-bottom: 6px; font-size: 19px; }
+  .card p { color: var(--dim); font-size: 15px; }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+  .tabs button { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line);
+                 border-radius: 99px; padding: 8px 18px; cursor: pointer; }
+  .tabs button[aria-pressed="true"] { background: var(--a); }
+  ol { padding-left: 22px; }
+  li { margin-bottom: 10px; }
+  footer { border-top: 1px solid var(--line); padding: 28px 0; color: var(--dim); text-align: center; font-size: 14px; }
+</style>
+</head>
+<body>
+<nav><div class="wrap">
+  <img src="img/logo.svg" alt=""><strong>NebulaOS</strong>
+  <a href="#look">Look</a><a href="#features">Features</a><a href="#install">Install</a>
+</div></nav>
+
+<header><div class="wrap">
+  <img src="img/logo.svg" alt="NebulaOS logo">
+  <h1>NebulaOS</h1>
+  <p class="lead">A friendly Linux system with its own desktop, apps and installer. No terminal needed.</p>
+  <a class="button" href="https://github.com/sigmaligmahiboyo-sys/NebulaOS/actions">Get the latest build</a>
+  <a class="button plain" href="https://github.com/sigmaligmahiboyo-sys/NebulaOS">Source code</a>
+</div></header>
+
+<main class="wrap">
+  <section id="look">
+    <h2>Take a look</h2>
+    <div class="tabs" role="group" aria-label="Screenshots">
+      <button type="button" aria-pressed="true" data-src="img/desktop.png">Desktop</button>
+      <button type="button" aria-pressed="false" data-src="img/settings.png">Settings</button>
+      <button type="button" aria-pressed="false" data-src="img/gaming.png">Gaming and speed</button>
+    </div>
+    <img class="shot" id="shot" src="img/desktop.png" width="1280" height="720" alt="Screenshot: Desktop">
+  </section>
+
+  <section id="features">
+    <h2>What is inside</h2>
+    <div class="grid">
+      <div class="card"><h3>Nebula DE</h3><p>Our own desktop: movable widgets, a taskbar you can put on any side, app folders and window snapping.</p></div>
+      <div class="card"><h3>Built-in apps</h3><p>Files, Terminal, Settings, App Store, Notes, Clock, Paint and a small game.</p></div>
+      <div class="card"><h3>Make it yours</h3><p>Colours, wallpapers, title bars, taskbar, mouse, keyboard, startup apps and settings backup.</p></div>
+      <div class="card"><h3>Gaming and speed</h3><p>Game mode, power modes, a list of busy programs and one-click game tools.</p></div>
+      <div class="card"><h3>Easy installer</h3><p>Pick your look, layout, extra desktops, apps, gaming tools and features while installing.</p></div>
+      <div class="card"><h3>Built on solid ground</h3><p>Based on Debian 13, with drivers for common Wi-Fi, graphics and virtual machines.</p></div>
+    </div>
+  </section>
+
+  <section id="install">
+    <h2>How to install</h2>
+    <ol>
+      <li>Open <a href="https://github.com/sigmaligmahiboyo-sys/NebulaOS/actions">the builds page</a>, choose the newest green run and download the ISO (you need to be signed in to GitHub).</li>
+      <li>Unzip it, then open the ISO in a virtual machine such as GNOME Boxes.</li>
+      <li>Try it first, then double-click <b>Install NebulaOS</b> and follow the steps.</li>
+      <li>When it finishes, remove the ISO and press Enter.</li>
+    </ol>
+  </section>
+</main>
+
+<footer><div class="wrap">NebulaOS is a hobby project. Try it in a virtual machine before anything else.</div></footer>
+
+<script>
+  const shot = document.getElementById("shot");
+  const buttons = document.querySelectorAll(".tabs button");
+  buttons.forEach(button => button.addEventListener("click", () => {
+    buttons.forEach(other => other.setAttribute("aria-pressed", String(other === button)));
+    shot.src = button.dataset.src;
+    shot.alt = "Screenshot: " + button.textContent;
+  }));
+</script>
+</body>
+</html>
