@@ -2,7 +2,7 @@
 Type=Application
 Name=Nebula Files
 Exec=nebula-files %f
-Icon=system-file-manager
+Icon=nebulaos-files
 Categories=System;FileManager;
 StartupNotify=true
 MimeType=inode/directory;

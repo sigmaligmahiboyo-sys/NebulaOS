@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Notes
+Comment=Write things down; they save by themselves
+Exec=nebula-notes
+Icon=nebulaos-notes
+Categories=Utility;TextEditor;

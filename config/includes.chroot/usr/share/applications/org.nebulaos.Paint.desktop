@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Paint
+Comment=Draw pictures and use them as your background
+Exec=nebula-paint
+Icon=nebulaos-paint
+Categories=Graphics;

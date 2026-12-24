@@ -47,6 +47,9 @@ Settings > **Advanced customise**: title bar and button size, window colour, fon
 Settings > **Appearance**: search for free photos (Openverse) and click one to use it, or open Google Images in Firefox, save a picture, then press Refresh.
 Type `fastfetch` in Terminal to see the NebulaOS logo.
 
+## Built-in apps
+Files, Terminal, Settings, App Store, **Notes** (saves by itself), **Clock** (world clock, stopwatch, timer), **Paint** (draw, then use it as your background) and Star Catcher, each with its own NebulaOS icon.
+
 ## Customize
 
 - Apps: add package names to `config/package-lists/nebulaos.list.chroot`.

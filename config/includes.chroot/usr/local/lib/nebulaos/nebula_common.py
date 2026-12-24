@@ -81,7 +81,7 @@ DEFAULTS = {
     "win_gap": 6,
     "show_all_apps": False,
     "folders": {
-        "Tools": ["org.xfce.mousepad", "org.gnome.Evince", "org.gnome.Loupe", "galculator", "org.gnome.DiskUtility"],
+        "Tools": ["org.nebulaos.Notes", "org.nebulaos.Clock", "org.nebulaos.Paint", "org.xfce.mousepad", "org.gnome.Evince", "org.gnome.Loupe", "galculator", "org.gnome.DiskUtility"],
         "System": ["org.nebulaos.Files", "org.nebulaos.Terminal", "org.nebulaos.Settings", "org.nebulaos.Store", "nebulaos-welcome"],
     },
 }
@@ -179,6 +179,8 @@ window.nebula-app .sidebar { background: %(side)s; }
 %(top)s > windowhandle > box { min-height: %(bar)dpx; padding: 0 6px; }
 %(top)s button { min-height: %(circle)dpx; min-width: %(circle)dpx; padding: 0; margin: 0; }
 %(top)s windowcontrols { border-spacing: 6px; }
+%(top)s button.text-button { padding: 0 13px; }
+%(top)s stackswitcher { border-spacing: 3px; }
 %(top)s windowcontrols button { background: transparent; }
 %(top)s windowcontrols button image { min-width: %(glyph)dpx; min-height: %(glyph)dpx; padding: %(pad)dpx; -gtk-icon-size: %(glyph)dpx; }
 window.nebula-app notebook > header { background: %(header)s; }
@@ -249,6 +251,11 @@ window.nebula-app .card { background: rgba(255,255,255,0.06); border: 1px solid 
 window.nebula-app .title { font-size: 18px; font-weight: 800; }
 window.nebula-app .dim { color: #9d99c4; font-size: 12px; }
 window.nebula-app switch:checked { background: @A1; }
+window.nebula-app .sidebar list { background: transparent; }
+window.nebula-app .sidebar row { border-radius: 12px; margin: 2px 6px; padding: 5px 8px; }
+window.nebula-app .sidebar row:selected { background: alpha(@A1, 0.45); color: #ffffff; }
+window.nebula-app .bigtime { font-size: 52px; font-weight: 800; }
+window.nebula-app textview, window.nebula-app textview text { background: transparent; color: #eceaff; font-size: 15px; }
 window.nebula-app progressbar progress { background: linear-gradient(90deg, @A1, @A2); }
 window.nebula-app notebook { background: transparent; border: none; }
 window.nebula-app notebook > stack { background: transparent; }

@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""NebulaOS Clock: world clock, stopwatch and timer."""
+import datetime
+import sys
+import time
+import zoneinfo
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+from gi.repository import GLib, Gtk  # noqa: E402
+
+sys.path.insert(0, "/usr/local/lib/nebulaos")
+import nebula_common as nc  # noqa: E402
+
+CITIES = (("Auckland", "Pacific/Auckland"), ("Sydney", "Australia/Sydney"), ("Tokyo", "Asia/Tokyo"),
+          ("London", "Europe/London"), ("New York", "America/New_York"), ("Los Angeles", "America/Los_Angeles"))
+
+
+def column():
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+    for edge in ("top", "bottom", "start", "end"):
+        getattr(box, "set_margin_" + edge)(18)
+    return box
+
+
+def big(text):
+    lab = nc.label(text, xalign=0.5)
+    lab.add_css_class("bigtime")
+    return lab
+
+
+def buttons(*items):
+    box = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER)
+    for item in items:
+        box.append(item)
+    return box
+
+
+class Window(Gtk.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Clock")
+        self.add_css_class("nebula-app")
+        self.set_default_size(460, 500)
+        stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
+        head = Gtk.HeaderBar()
+        head.set_title_widget(Gtk.StackSwitcher(stack=stack))
+        self.set_titlebar(head)
+
+        world = column()
+        self.cities = []
+        for name, zone in CITIES:
+            line = Gtk.Box(spacing=12)
+            line.add_css_class("card")
+            title = nc.label(name)
+            title.set_hexpand(True)
+            value = nc.label("")
+            line.append(title)
+            line.append(value)
+            world.append(line)
+            self.cities.append((zone, value))
+        stack.add_titled(Gtk.ScrolledWindow(child=world), "world", "World")
+
+        watch = column()
+        self.watch_label = big("00:00.0")
+        self.watch_start = None
+        self.watch_done = 0.0
+        self.watch_button = nc.button("Start", self.toggle_watch, css="accent")
+        watch.append(self.watch_label)
+        watch.append(buttons(self.watch_button, nc.button("Lap", self.lap), nc.button("Reset", self.reset_watch)))
+        self.laps = column()
+        watch.append(Gtk.ScrolledWindow(child=self.laps, vexpand=True))
+        stack.add_titled(watch, "watch", "Stopwatch")
+
+        timer = column()
+        self.timer_label = big("05:00")
+        self.timer_end = None
+        self.minutes = Gtk.SpinButton.new_with_range(0, 180, 1)
+        self.seconds = Gtk.SpinButton.new_with_range(0, 59, 5)
+        self.minutes.set_value(5)
+        for spin in (self.minutes, self.seconds):
+            spin.connect("value-changed", lambda *_: self.preview())
+        timer.append(self.timer_label)
+        timer.append(buttons(self.minutes, nc.label("min"), self.seconds, nc.label("sec")))
+        timer.append(buttons(*[nc.button("%d min" % m, lambda m=m: self.preset(m)) for m in (1, 5, 10, 25)]))
+        timer.append(buttons(nc.button("Start", self.start_timer, css="accent"),
+                             nc.button("Cancel", self.cancel_timer)))
+        self.note = nc.label("Keep this window open (minimised is fine) while the timer runs.", "dim")
+        timer.append(self.note)
+        stack.add_titled(timer, "timer", "Timer")
+        self.set_child(stack)
+        GLib.timeout_add(100, self.tick)
+        self.tick()
+
+    def tick(self):
+        for zone, value in self.cities:
+            try:
+                now = datetime.datetime.now(zoneinfo.ZoneInfo(zone))
+                value.set_text(now.strftime("%H:%M  %a"))
+            except zoneinfo.ZoneInfoNotFoundError:
+                value.set_text("unknown")
+        if self.watch_start is not None:
+            self.watch_label.set_text(self.elapsed_text())
+        if self.timer_end is not None:
+            left = self.timer_end - time.monotonic()
+            if left <= 0:
+                self.timer_end = None
+                self.timer_label.set_text("Time is up!")
+                nc.spawn(["notify-send", "-u", "critical", "Timer finished", "Your NebulaOS timer is done."])
+                self.present()
+            else:
+                self.timer_label.set_text("%02d:%02d" % divmod(int(left + 0.999), 60))
+        return True
+
+    def elapsed(self):
+        return self.watch_done + (time.monotonic() - self.watch_start if self.watch_start is not None else 0)
+
+    def elapsed_text(self):
+        minutes, seconds = divmod(self.elapsed(), 60)
+        return "%02d:%04.1f" % (minutes, int(seconds * 10) / 10)
+
+    def toggle_watch(self):
+        if self.watch_start is None:
+            self.watch_start = time.monotonic()
+            self.watch_button.set_label("Pause")
+        else:
+            self.watch_done = self.elapsed()
+            self.watch_start = None
+            self.watch_button.set_label("Start")
+
+    def lap(self):
+        if self.watch_start is not None:
+            self.laps.prepend(nc.label("Lap  " + self.elapsed_text()))
+
+    def reset_watch(self):
+        self.watch_start, self.watch_done = None, 0.0
+        self.watch_button.set_label("Start")
+        self.watch_label.set_text("00:00.0")
+        nc.clear(self.laps)
+
+    def total(self):
+        return self.minutes.get_value_as_int() * 60 + self.seconds.get_value_as_int()
+
+    def preview(self):
+        if self.timer_end is None:
+            self.timer_label.set_text("%02d:%02d" % divmod(self.total(), 60))
+
+    def preset(self, minutes):
+        self.cancel_timer()
+        self.minutes.set_value(minutes)
+        self.seconds.set_value(0)
+        self.preview()
+
+    def start_timer(self):
+        if self.total():
+            self.timer_end = time.monotonic() + self.total()
+
+    def cancel_timer(self):
+        self.timer_end = None
+        self.preview()
+
+
+class App(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.nebulaos.Clock")
+
+    def do_activate(self):
+        nc.apply_css(nc.BASE_CSS)
+        (self.props.active_window or Window(self)).present()
+
+
+if __name__ == "__main__":
+    sys.exit(App().run(sys.argv))

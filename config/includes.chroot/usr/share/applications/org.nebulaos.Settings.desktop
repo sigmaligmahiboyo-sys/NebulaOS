@@ -2,7 +2,7 @@
 Type=Application
 Name=Nebula Settings
 Exec=nebula-settings
-Icon=preferences-system
+Icon=nebulaos-settings
 Categories=Settings;
 StartupNotify=true
 OnlyShowIn=Nebula;

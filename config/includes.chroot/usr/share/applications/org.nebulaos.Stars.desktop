@@ -3,5 +3,5 @@ Type=Application
 Name=Star Catcher
 Comment=Catch stars and dodge rocks
 Exec=nebula-stars
-Icon=applications-games
+Icon=nebulaos-stars
 Categories=Game;

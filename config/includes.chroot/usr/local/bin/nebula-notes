@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""NebulaOS Notes: notes that save by themselves."""
+import os
+import sys
+import time
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+from gi.repository import Gio, GLib, Gtk  # noqa: E402
+
+sys.path.insert(0, "/usr/local/lib/nebulaos")
+import nebula_common as nc  # noqa: E402
+
+FOLDER = os.path.join(GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOCUMENTS)
+                      or os.path.expanduser("~/Documents"), "Notes")
+
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return fh.read()
+    except OSError:
+        return ""
+
+
+class Window(Gtk.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Notes")
+        self.add_css_class("nebula-app")
+        self.set_default_size(760, 500)
+        self.path = None
+        self.timer = 0
+        self.loading = False
+        os.makedirs(FOLDER, exist_ok=True)
+        head = Gtk.HeaderBar()
+        head.pack_start(nc.button(nc.icon("list-add-symbolic", 16), self.new_note, "New note"))
+        head.pack_end(nc.button(nc.icon("user-trash-symbolic", 16), self.delete_note, "Move to Trash"))
+        self.set_titlebar(head)
+
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        side.add_css_class("sidebar")
+        side.set_size_request(220, -1)
+        self.search = Gtk.SearchEntry(placeholder_text="Search notes")
+        self.search.connect("search-changed", lambda *_: self.fill())
+        side.append(self.search)
+        self.listing = Gtk.ListBox()
+        self.listing.connect("row-activated", lambda _l, row: self.open_note(row.path))
+        side.append(Gtk.ScrolledWindow(child=self.listing, vexpand=True))
+
+        self.view = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, hexpand=True, vexpand=True)
+        for edge in ("left", "right", "top", "bottom"):
+            getattr(self.view, "set_%s_margin" % edge)(16)
+        self.view.get_buffer().connect("changed", self.changed)
+        self.status = nc.label("Start typing. The first line is the title.", "dim")
+        self.status.set_margin_start(12)
+        self.status.set_margin_bottom(6)
+        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        right.append(Gtk.ScrolledWindow(child=self.view))
+        right.append(self.status)
+        body = Gtk.Box()
+        body.append(side)
+        body.append(right)
+        self.set_child(body)
+        self.connect("close-request", lambda *_: self.save() and False)
+        notes = self.notes()
+        if notes:
+            self.open_note(notes[0])
+        self.fill()
+
+    def notes(self):
+        found = [os.path.join(FOLDER, f) for f in os.listdir(FOLDER) if f.endswith(".txt")]
+        return sorted(found, key=os.path.getmtime, reverse=True)
+
+    def fill(self):
+        nc.clear(self.listing)
+        words = self.search.get_text().lower()
+        for path in self.notes():
+            text = read(path)
+            if words and words not in text.lower():
+                continue
+            row = Gtk.ListBoxRow(child=nc.label((text.strip().split("\n")[0] or "Empty note")[:60], chars=24))
+            row.path = path
+            self.listing.append(row)
+            if path == self.path:
+                self.listing.select_row(row)
+
+    def text(self):
+        buf = self.view.get_buffer()
+        return buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False)
+
+    def show_text(self, text):
+        self.loading = True
+        self.view.get_buffer().set_text(text)
+        self.loading = False
+
+    def changed(self, _buffer):
+        if self.loading:
+            return
+        if self.timer:
+            GLib.source_remove(self.timer)
+        self.timer = GLib.timeout_add(600, self.autosave)
+
+    def autosave(self):
+        self.timer = 0
+        self.save()
+        self.fill()
+        return False
+
+    def save(self):
+        """Write the open note. A new note with nothing in it is not kept."""
+        if self.timer:
+            GLib.source_remove(self.timer)
+            self.timer = 0
+        text = self.text()
+        if not self.path and not text.strip():
+            return True
+        if not self.path:
+            stem = os.path.join(FOLDER, time.strftime("note-%Y%m%d-%H%M%S"))
+            self.path, extra = stem + ".txt", 2
+            while os.path.exists(self.path):
+                self.path, extra = "%s-%d.txt" % (stem, extra), extra + 1
+        elif read(self.path) == text:
+            return True
+        try:
+            with open(self.path, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            self.status.set_text("Saved in Documents, Notes")
+        except OSError as error:
+            self.status.set_text("Could not save: %s" % error.strerror)
+        return True
+
+    def open_note(self, path):
+        if path == self.path:
+            return
+        self.save()
+        self.path = path
+        self.show_text(read(path))
+
+    def new_note(self):
+        self.save()
+        self.path = None
+        self.show_text("")
+        self.fill()
+        self.view.grab_focus()
+
+    def delete_note(self):
+        self.save()
+        if not self.path:
+            return
+        try:
+            Gio.File.new_for_path(self.path).trash(None)
+        except GLib.Error:
+            self.status.set_text("Could not move that note to the Trash")
+            return
+        self.path = None
+        self.show_text("")
+        self.status.set_text("Note moved to the Trash")
+        self.fill()
+
+
+class App(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.nebulaos.Notes")
+
+    def do_activate(self):
+        nc.apply_css(nc.BASE_CSS)
+        (self.props.active_window or Window(self)).present()
+
+
+if __name__ == "__main__":
+    sys.exit(App().run(sys.argv))

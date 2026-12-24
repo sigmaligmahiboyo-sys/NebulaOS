@@ -2,7 +2,7 @@
 Type=Application
 Name=Nebula Terminal
 Exec=nebula-terminal
-Icon=utilities-terminal
+Icon=nebulaos-terminal
 Categories=System;TerminalEmulator;
 StartupNotify=true
 OnlyShowIn=Nebula;

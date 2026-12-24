@@ -698,8 +698,12 @@ class Shell(DeskMixin, Gtk.Application):
             bar.add_css_class("glass")
 
         items = {}
-        start_text = "\u2726" if self.vertical else conf["start_text"][:20] or "Nebula"
-        items["start"] = button(start_text, lambda: self.toggle(self.menu), "Start menu", "start")
+        start_text = "\u2726" if self.vertical else conf["start_text"].lstrip("\u2726 ")[:20] or "Nebula"
+        face = Gtk.Box(spacing=7, halign=Gtk.Align.CENTER)
+        face.append(icon("nebulaos", 24))
+        if not self.vertical:
+            face.append(label(start_text))
+        items["start"] = button(face, lambda: self.toggle(self.menu), "Start menu", "start")
         self.pinned_box = items["pinned"] = Gtk.Box(orientation=way, spacing=4)
         self.fill_pinned()
         self.task_box = items["tasks"] = Gtk.Box(orientation=way, spacing=6)
