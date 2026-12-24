@@ -32,7 +32,7 @@ def progress(line):
 
 def run():
     arguments = []
-    for name in ("look", "layout", "desktops", "apps"):
+    for name in ("look", "layout", "desktops", "apps", "gaming", "features"):
         value = libcalamares.globalstorage.value("packagechooser_" + name)
         arguments += ["--" + name, str(value or "")]
     try:

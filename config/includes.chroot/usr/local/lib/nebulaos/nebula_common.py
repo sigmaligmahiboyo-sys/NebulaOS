@@ -80,6 +80,13 @@ DEFAULTS = {
     "placement": "Middle of the screen",
     "win_gap": 6,
     "show_all_apps": False,
+    "title_font_size": 11, "double_click": "Maximise", "snap_range": 10, "top_maximise": True,
+    "edge_resistance": 20, "bar_colour": "Nebula", "bar_border": True, "show_seconds": False,
+    "menu_places": True, "widget_opacity": 100, "night_light": False, "night_temp": 4000,
+    "game_mode": False, "game_saved": {}, "pointer_speed": 0, "natural_scroll": False,
+    "left_handed": False, "tap_click": True, "repeat_rate": 25, "repeat_delay": 600, "numlock": False,
+    "super_menu": True, "term_font_size": 11, "term_cursor": "Block", "term_blink": True,
+    "term_scrollback": 10000, "startup_apps": [],
     "folders": {
         "Tools": ["org.nebulaos.Notes", "org.nebulaos.Clock", "org.nebulaos.Paint", "org.xfce.mousepad", "org.gnome.Evince", "org.gnome.Loupe", "galculator", "org.gnome.DiskUtility"],
         "System": ["org.nebulaos.Files", "org.nebulaos.Terminal", "org.nebulaos.Settings", "org.nebulaos.Store", "nebulaos-welcome"],
@@ -127,6 +134,8 @@ WINDOW_COLOURS = {
     "Charcoal": ("#1c1c22", "#26262e", "#16161b"), "Plum": ("#21112b", "#2e183d", "#190c21"),
     "Ocean": ("#0d1b2a", "#14293f", "#09131f"), "Forest": ("#0f1f1a", "#172f27", "#0a1713"),
 }
+BAR_COLOURS = {"Nebula": "17, 14, 36", "Black": "5, 5, 9", "Plum": "44, 16, 56", "Ocean": "10, 32, 54",
+               "Forest": "12, 36, 28", "Slate": "36, 38, 48"}
 FONTS = ["Noto Sans", "Noto Serif", "Noto Sans Mono", "DejaVu Sans"]
 ICON_THEMES = ["Papirus-Dark", "Papirus", "Papirus-Light", "Adwaita"]
 PLACEMENTS = {"Middle of the screen": "center", "Where there is room": "automatic", "At the pointer": "cursor"}
@@ -254,6 +263,8 @@ window.nebula-app switch:checked { background: @A1; }
 window.nebula-app .sidebar list { background: transparent; }
 window.nebula-app .sidebar row { border-radius: 12px; margin: 2px 6px; padding: 5px 8px; }
 window.nebula-app .sidebar row:selected { background: alpha(@A1, 0.45); color: #ffffff; }
+window.nebula-app button.subtab { border-radius: 99px; padding: 4px 10px; }
+window.nebula-app button.subtab:checked { background: linear-gradient(120deg, alpha(@A1, 0.9), alpha(@A2, 0.6)); color: #ffffff; }
 window.nebula-app .bigtime { font-size: 52px; font-weight: 800; }
 window.nebula-app textview, window.nebula-app textview text { background: transparent; color: #eceaff; font-size: 15px; }
 window.nebula-app progressbar progress { background: linear-gradient(90deg, @A1, @A2); }

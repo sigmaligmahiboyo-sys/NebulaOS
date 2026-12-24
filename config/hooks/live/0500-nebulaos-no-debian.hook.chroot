@@ -57,6 +57,17 @@ chmod +x /usr/local/bin/nebula-shell /usr/local/bin/nebulaos-shell-loop /usr/loc
 chmod +x /usr/local/bin/nebulaos-gpu /usr/local/bin/nebulaos-wmconfig
 chmod +x /usr/local/bin/fastfetch /usr/local/bin/neofetch
 chmod +x /usr/local/bin/nebula-notes /usr/local/bin/nebula-clock /usr/local/bin/nebula-paint
+# the installer gets its own rocket icon, in menus and in its own window
+for f in /usr/share/applications/*.desktop; do
+  if grep -qE '^Exec=.*(calamares|install-debian)' "$f"; then
+    sed -i 's/^Icon=.*/Icon=nebulaos-installer/' "$f"
+  fi
+done
+for desc in $(find /etc/calamares /usr/share/calamares -name branding.desc 2>/dev/null); do
+  cp /usr/share/icons/hicolor/scalable/apps/nebulaos-installer.svg "$(dirname "$desc")/installer.svg"
+  sed -i -E 's/^([[:space:]]+productIcon:).*/\1 "installer.svg"/' "$desc"
+done
+chmod +x /usr/local/bin/nebulaos-startup
 gtk-update-icon-cache -f -t /usr/share/icons/hicolor || true
 # Window buttons for Firefox and other GTK apps
 if command -v glib-compile-schemas >/dev/null 2>&1; then

@@ -372,6 +372,12 @@ class Shell(DeskMixin, Gtk.Application):
                 ".bar.glass { background: rgba(17, 14, 36, %.2f); }\n"
                 ".bar.docked { border-radius: 0; }\n"
                 % (font, min(max(conf["bar_radius"], 0), 30), solid, min(solid, 0.62)))
+        shade = nc.BAR_COLOURS.get(conf["bar_colour"], nc.BAR_COLOURS["Nebula"])
+        css = css.replace("rgba(17, 14, 36, %.2f)" % solid, "rgba(%s, %.2f)" % (shade, solid))
+        if not conf["bar_border"]:
+            css += ".bar { border-color: transparent; }\n"
+        css += ".widget { opacity: %.2f; }\n" % (min(max(conf["widget_opacity"], 30), 100) / 100)
+        self.apply_night(conf)
         nc.apply_css(css, "shell")
         nc.apply_css(nc.BASE_CSS, "app")
 
@@ -399,7 +405,8 @@ class Shell(DeskMixin, Gtk.Application):
             old, self.settings = self.settings, new
             if any(old[k] != new[k] for k in ("bar_position", "bar_size", "bar_glass", "start_text", "pet", "pet_kind",
                                               "bar_layout", "bar_autohide", "clock_date", "clock_24h",
-                                              "bar_gap", "bar_icon", "bar_labels", "icon_theme")):
+                                              "bar_gap", "bar_icon", "bar_labels", "icon_theme",
+                                              "show_seconds")):
                 self.rebuild_bar()
             self.apply_theme()
             self.apply_wallpaper()
@@ -813,6 +820,8 @@ class Shell(DeskMixin, Gtk.Application):
             path = GLib.get_user_special_dir(directory) or os.path.expanduser("~/" + text)
             folders.append(button(text, lambda p=path: (os.makedirs(p, exist_ok=True),
                                                         self.launch(["nebula-files", p]))))
+        self.menu_places = folders
+        folders.set_visible(nc.load_settings()["menu_places"])
         box.append(folders)
 
         power = Gtk.Box(spacing=6)
@@ -834,6 +843,7 @@ class Shell(DeskMixin, Gtk.Application):
         self.folder = None
         self.search.set_text("")
         self.show_answer()
+        self.menu_places.set_visible(nc.load_settings()["menu_places"])
         self.menu_scroll.set_size_request(-1, min(max(nc.load_settings()["menu_height"], 260), 600))
         columns = min(max(nc.load_settings()["menu_columns"], 4), 6)
         self.grid.set_min_children_per_line(columns)
@@ -1080,13 +1090,24 @@ class Shell(DeskMixin, Gtk.Application):
         self.mark(self.dnd_btn, not on)
 
     def toggle_night(self):
-        if self.night_proc and self.night_proc.poll() is None:
-            self.night_proc.terminate()
+        nc.set_setting("night_light", not nc.load_settings()["night_light"])
+        self.apply_night(nc.load_settings())
+
+    def apply_night(self, conf):
+        """Starts, stops or re-tunes the warm screen colours."""
+        temp = min(max(conf["night_temp"], 2500), 6000)
+        want = temp if conf["night_light"] else None
+        running = self.night_proc is not None and self.night_proc.poll() is None
+        if want != getattr(self, "night_temp", None) or (want and not running):
+            if running:
+                self.night_proc.terminate()
             self.night_proc = None
-        else:
-            # Sunrise and sunset set equal-ish so the warm colour applies right away
-            self.night_proc = nc.spawn(["wlsunset", "-T", "4001", "-t", "4000", "-S", "23:59", "-s", "00:00"])
-        self.mark(self.night_btn, self.night_proc is not None)
+            self.night_temp = want
+            if want:
+                self.night_proc = nc.spawn(["wlsunset", "-T", str(want + 1), "-t", str(want),
+                                            "-S", "23:59", "-s", "00:00"])
+        if getattr(self, "night_btn", None):
+            self.mark(self.night_btn, conf["night_light"])
 
     def toggle_mic(self):
         spawn(["pactl", "set-source-mute", "@DEFAULT_SOURCE@", "toggle"])
@@ -1430,7 +1451,8 @@ class Shell(DeskMixin, Gtk.Application):
         if self.vertical:
             text = time.strftime("%H\n%M" if day_clock else "%I\n%M")
         else:
-            text = time.strftime("%H:%M" if day_clock else "%I:%M %p")
+            seconds = ":%S" if self.settings["show_seconds"] else ""
+            text = time.strftime("%H:%M" + seconds if day_clock else "%I:%M" + seconds + " %p")
         if self.settings["clock_date"]:
             text += time.strftime("\n%d\n%b" if self.vertical else "\n%d %b")
         self.clock.set_text(text)

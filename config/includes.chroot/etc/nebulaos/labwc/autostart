@@ -8,4 +8,5 @@ command -v vmware-user-suid-wrapper >/dev/null 2>&1 && vmware-user-suid-wrapper 
 /usr/local/bin/nebulaos-idle >/dev/null 2>&1 &
 lxpolkit >/dev/null 2>&1 &
 /usr/local/bin/nebulaos-firstrun --session >/dev/null 2>&1 &
+/usr/local/bin/nebulaos-startup >/dev/null 2>&1 &
 /usr/local/bin/nebulaos-autores >/dev/null 2>&1 &

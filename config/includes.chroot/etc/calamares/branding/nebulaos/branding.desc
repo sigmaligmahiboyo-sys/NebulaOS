@@ -23,7 +23,7 @@ strings:
 
 images:
     productLogo:         "logo.svg"
-    productIcon:         "logo.svg"
+    productIcon:         "installer.svg"
     productWelcome:      "welcome.svg"
 
 slideshow:               "show.qml"

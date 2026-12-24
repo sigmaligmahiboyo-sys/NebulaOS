@@ -36,7 +36,7 @@ def split(values, known):
 
 def main():
     parser = argparse.ArgumentParser()
-    for name in ("look", "layout", "desktops", "apps"):
+    for name in ("look", "layout", "desktops", "apps", "gaming", "features"):
         parser.add_argument("--" + name, nargs="*", default=[])
     args = parser.parse_args()
     with open(os.path.join(DATA, "extras.json"), encoding="utf-8") as fh:
@@ -54,8 +54,13 @@ def main():
 
     wanted = [("desktops", i) for i in split(args.desktops, catalog["desktops"])]
     wanted += [("apps", i) for i in split(args.apps, catalog["apps"])]
+    for group in ("gaming", "features"):
+        wanted += [(group, i) for i in split(getattr(args, group), catalog.get(group, {}))]
     if not wanted:
         return 0
+    if any(ident in catalog.get("i386", []) for _group, ident in wanted):
+        # Steam is partly a 32-bit program
+        subprocess.run(["dpkg", "--add-architecture", "i386"])
     if any(ident in catalog["backports"] for _group, ident in wanted):
         add_backports()
     failed = []
@@ -67,6 +72,10 @@ def main():
         if not apt("install", *extra, *catalog[group][ident]):
             failed.append(ident)
             apt("-f", "install")
+            continue
+        for command in catalog.get("post", {}).get(ident, []):
+            if subprocess.run(command).returncode != 0:
+                print("Could not switch on " + ident)
 
     # Keep the NebulaOS login screen, whatever the new desktops brought along
     if any(group == "desktops" for group, _ident in wanted) and os.path.exists("/usr/sbin/lightdm"):

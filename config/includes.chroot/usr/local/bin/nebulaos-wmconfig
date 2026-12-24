@@ -94,6 +94,28 @@ def main():
     rc = rc.replace("<theme>", "<theme>\n    <name>NebulaOS</name>", 1)
     policy = nc.PLACEMENTS.get(data["placement"], "center")
     rc = rc.replace("</labwc_config>", "  <placement><policy>%s</policy></placement>\n</labwc_config>" % policy)
+    yes = lambda value: "yes" if value else "no"  # noqa: E731
+    size = min(max(data["title_font_size"], 8), 18)
+    rc = re.sub(r"(<font><name>[^<]*</name><size>)\d+", lambda m: m.group(1) + str(size), rc)
+    if not data["super_menu"]:
+        rc = re.sub(r'(?s)\s*<keybind key="Super_L".*?</keybind>', "", rc)
+    rc = rc.replace("<default/>", "<default/>\n    <repeatRate>%d</repeatRate>\n    <repeatDelay>%d</repeatDelay>\n"
+                    "    <numlock>%s</numlock>" % (data["repeat_rate"], data["repeat_delay"],
+                                                  "on" if data["numlock"] else "off"), 1)
+    action = {"Minimise": "Iconify", "Nothing": "None"}.get(data["double_click"])
+    if action:
+        rc = rc.replace("<mouse><default/></mouse>",
+                        '<mouse><default/><context name="Title"><mousebind button="Left" action="DoubleClick">'
+                        '<action name="%s"/></mousebind></context></mouse>' % action)
+    speed = min(max(data["pointer_speed"], -10), 10) / 10
+    rc = rc.replace("</labwc_config>",
+                    "  <snapping><range>%d</range><topMaximize>%s</topMaximize></snapping>\n"
+                    "  <resistance><screenEdgeStrength>%d</screenEdgeStrength></resistance>\n"
+                    '  <libinput><device category="default"><pointerSpeed>%.1f</pointerSpeed>'
+                    "<naturalScroll>%s</naturalScroll><leftHanded>%s</leftHanded><tap>%s</tap></device></libinput>\n"
+                    "</labwc_config>" % (data["snap_range"], yes(data["top_maximise"]), data["edge_resistance"],
+                                         speed, yes(data["natural_scroll"]), yes(data["left_handed"]),
+                                         yes(data["tap_click"])))
     write(os.path.join(TARGET, "rc.xml"), rc)
 
 

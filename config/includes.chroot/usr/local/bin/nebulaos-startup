@@ -1,0 +1,20 @@
+#!/usr/bin/env python3
+"""Opens the apps you chose under Settings, Advanced customise, Startup apps."""
+import sys
+import time
+
+from gi.repository import Gio, GLib
+
+sys.path.insert(0, "/usr/local/lib/nebulaos")
+import nebula_common as nc  # noqa: E402
+
+chosen = nc.load_settings()["startup_apps"]
+if chosen:
+    time.sleep(3)  # let the desktop appear first
+for app_id in chosen[:10]:
+    try:
+        info = Gio.DesktopAppInfo.new(app_id + ".desktop")
+        if info:
+            info.launch([], None)
+    except (TypeError, GLib.Error):
+        pass  # the app was removed

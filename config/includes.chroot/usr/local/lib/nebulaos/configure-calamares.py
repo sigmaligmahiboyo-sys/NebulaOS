@@ -56,6 +56,18 @@ APPS = [
     ("chess", "Chess", "Play chess", ["gnome-chess"]),
     ("cards", "Solitaire", "Card games", ["aisleriot"]),
     ("mines", "Mines", "Find the mines", ["gnome-mines"]),
+    ("vim", "Vim", "A text editor for the terminal", ["vim"]),
+    ("geany", "Geany", "A light code editor", ["geany"]),
+    ("htop", "htop", "See what your computer is doing", ["htop"]),
+    ("gparted", "GParted", "Manage disks", ["gparted"]),
+    ("evince", "Document viewer", "Read PDF files", ["evince"]),
+    ("shotwell", "Shotwell", "Sort your photos", ["shotwell"]),
+    ("lmms", "LMMS", "Make music", ["lmms"]),
+    ("musescore", "MuseScore", "Write sheet music", ["musescore3"]),
+    ("scribus", "Scribus", "Posters and magazines", ["scribus"]),
+    ("stellarium", "Stellarium", "Explore the night sky", ["stellarium"]),
+    ("tuxpaint", "Tux Paint", "Drawing for kids", ["tuxpaint"]),
+    ("transmission", "Transmission", "A simple downloader", ["transmission-gtk"]),
 ]
 
 # Nebula DE is always installed; these are extra choices at the login screen
@@ -74,6 +86,34 @@ DESKTOPS = [
      ["hyprland", "kitty", "wofi"]),
 ]
 BACKPORTS = {"hyprland"}
+
+GAMING = [
+    ("steam", "Steam", "The big game store. A large download", ["steam-installer"]),
+    ("lutris", "Lutris", "One launcher for all your games", ["lutris"]),
+    ("gamemode", "GameMode", "Gives games more speed", ["gamemode"]),
+    ("mangohud", "MangoHud", "Shows frame rate in games", ["mangohud"]),
+    ("retroarch", "RetroArch", "Old console games", ["retroarch"]),
+    ("gamepad", "Controller tester", "Check your gamepad works", ["jstest-gtk"]),
+    ("vulkan", "Vulkan extras", "Graphics support many games need", ["mesa-vulkan-drivers", "vulkan-tools"]),
+]
+FEATURES = [
+    ("firewall", "Firewall", "Blocks unwanted connections", ["ufw"]),
+    ("codecs", "Media codecs", "Play more kinds of video and music", ["ffmpeg", "gstreamer1.0-libav",
+                                                                      "gstreamer1.0-plugins-ugly"]),
+    ("zram", "Memory booster", "Compresses memory. Good with 4 GB or less", ["zram-tools"]),
+    ("flathub", "Flathub apps", "Thousands more apps through Flatpak", ["flatpak"]),
+    ("backup", "System snapshots", "Go back if something breaks (Timeshift)", ["timeshift"]),
+    ("fonts", "More fonts", "Emoji and world languages", ["fonts-noto-color-emoji", "fonts-noto-cjk"]),
+    ("printing", "Printing and scanning", "Drivers and a scanner app", ["cups", "printer-driver-all", "simple-scan"]),
+    ("ssh", "Remote login (SSH)", "Log in from another computer. Only if you need it", ["openssh-server"]),
+]
+I386 = {"steam"}
+# run after installing, inside the new system
+POST = {
+    "firewall": [["sed", "-i", "s/^ENABLED=.*/ENABLED=yes/", "/etc/ufw/ufw.conf"], ["systemctl", "enable", "ufw"]],
+    "flathub": [["flatpak", "remote-add", "--if-not-exists", "flathub",
+                 "https://dl.flathub.org/repo/flathub.flatpakrepo"]],
+}
 
 # id, name, description, settings applied at first login
 LOOKS = [
@@ -100,7 +140,7 @@ LAYOUTS = [
 DATA = os.environ.get("NEBULA_DATA_DIR", "/etc/nebulaos")
 IMAGES = os.path.join(CAL, "images")
 JOB_SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "calamares-job.py")
-PAGES = ["look", "layout", "desktops", "apps"]
+PAGES = ["look", "layout", "desktops", "apps", "gaming", "features"]
 
 
 def available(package):
@@ -120,7 +160,7 @@ def available(package):
 def filtered(items):
     keep = []
     for item in items:
-        missing = [] if item[0] in BACKPORTS else [p for p in item[3] if not available(p)]
+        missing = [] if item[0] in BACKPORTS | I386 else [p for p in item[3] if not available(p)]
         if missing:
             print("WARNING: leaving " + item[1] + " out of the installer, unknown package: " + ", ".join(missing))
         else:
@@ -183,7 +223,7 @@ def layout_preview(path, settings):
     surface.write_to_png(path)
 
 
-def draw_images(desktops, apps):
+def draw_images(desktops, apps, gaming, features):
     os.makedirs(IMAGES, exist_ok=True)
     for ident, _name, _text, vibe in LOOKS:
         sky = extras.make_sky(extras.VIBES[vibe][0], seed=2026, out=os.path.join(IMAGES, "full.png"))
@@ -197,10 +237,13 @@ def draw_images(desktops, apps):
         os.remove(sky)
     for ident, _name, _text, settings in LAYOUTS:
         layout_preview(os.path.join(IMAGES, "layout-" + ident + ".png"), settings)
-    for prefix, items, colour in (("desktop-", desktops, (0.29, 0.16, 0.62)), ("app-", apps, (0.06, 0.35, 0.55))):
+    for prefix, items, colour in (("desktop-", desktops, (0.29, 0.16, 0.62)), ("app-", apps, (0.06, 0.35, 0.55)),
+                                  ("game-", gaming, (0.55, 0.12, 0.40)), ("feature-", features, (0.05, 0.42, 0.33))):
         for ident, name, text, _packages in items:
             card(os.path.join(IMAGES, prefix + ident + ".png"), name, text, colour)
     card(os.path.join(IMAGES, "desktop-intro.png"), "Nebula DE is included", "Add more desktops if you like", (0.29, 0.16, 0.62))
+    card(os.path.join(IMAGES, "game-intro.png"), "Gaming", "Optional tools for playing games", (0.55, 0.12, 0.40))
+    card(os.path.join(IMAGES, "feature-intro.png"), "Extras", "Handy features to switch on", (0.05, 0.42, 0.33))
     card(os.path.join(IMAGES, "app-intro.png"), "Pick your apps", "Or get them later in the App Store", (0.06, 0.35, 0.55))
 
 
@@ -281,14 +324,19 @@ def main():
             raise ValueError("no show/exec blocks in the sequence")
 
         desktops, apps = filtered(DESKTOPS), filtered(APPS)
+        gaming, features = filtered(GAMING), filtered(FEATURES)
         os.makedirs(MODULES, exist_ok=True)
         os.makedirs(DATA, exist_ok=True)
-        draw_images(desktops, apps)
+        draw_images(desktops, apps, gaming, features)
 
         with open(os.path.join(DATA, "extras.json"), "w", encoding="utf-8") as fh:
             json.dump({
                 "desktops": {d[0]: d[3] for d in desktops},
                 "apps": {a[0]: a[3] for a in apps},
+                "gaming": {g[0]: g[3] for g in gaming},
+                "features": {f[0]: f[3] for f in features},
+                "i386": sorted(I386),
+                "post": POST,
                 "backports": sorted(BACKPORTS),
                 "looks": {look[0]: look[3] for look in LOOKS},
                 "layouts": {layout[0]: layout[3] for layout in LAYOUTS},
@@ -299,6 +347,8 @@ def main():
             "layout": chooser_conf("layout", "Layout", "required", LAYOUTS, "layout-", "classic"),
             "desktops": chooser_conf("desktops", "More desktops", "optionalmultiple", desktops, "desktop-"),
             "apps": chooser_conf("apps", "Extra apps", "optionalmultiple", apps, "app-"),
+            "gaming": chooser_conf("gaming", "Gaming", "optionalmultiple", gaming, "game-"),
+            "features": chooser_conf("features", "Features", "optionalmultiple", features, "feature-"),
         }
         for name, page in pages.items():
             dump_yaml(os.path.join(MODULES, "packagechooser_" + name + ".conf"), page)

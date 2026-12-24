@@ -14,6 +14,7 @@ import sys
 
 sys.path.insert(0, "/usr/local/lib/nebulaos")
 import nebula_common as nc  # noqa: E402
+from nebula_pages import PagesMixin  # noqa: E402
 import nebula_extras as extras  # noqa: E402
 from gi.repository import GLib, Gdk, GdkPixbuf, Gio, Gtk  # noqa: E402
 
@@ -86,6 +87,7 @@ PAGES = (
     ("desktop", "Desktop and widgets", "Icons, clock, music, weather", "shortcuts notes calendar monitor"),
     ("windows", "Windows and effects", "Animations, buttons, corners", "animation speed minimise maximise"),
     ("advanced", "Advanced customise", "Change almost anything", "font size colour icons pointer shadows menu"),
+    ("gaming", "Gaming and speed", "Speed, game mode, installs", "fps steam lutris memory processes graphics"),
     ("display", "Display", "Screen size and brightness", "resolution scale monitor night"),
     ("network", "Wi-Fi and network", "Get online", "internet wireless ethernet"),
     ("bluetooth", "Bluetooth", "Headphones, mice and more", "pair devices wireless"),
@@ -115,7 +117,7 @@ def row_icon(title):
     return "emblem-system-symbolic"
 
 
-class Settings(Gtk.ApplicationWindow):
+class Settings(PagesMixin, Gtk.ApplicationWindow):
     def __init__(self, app, page):
         super().__init__(application=app, title="Settings")
         self.add_css_class("nebula-app")
@@ -140,7 +142,7 @@ class Settings(Gtk.ApplicationWindow):
             heading.append(nc.icon("nebulaos" if name == "home" else "nebulaos-set-" + name, 40))
             heading.append(nc.label("Settings" if name == "home" else title, "title"))
             box.append(heading)
-            self.unbuilt[name] = (getattr(self, "page_" + name), box)
+            self.unbuilt[name] = (getattr(self, "tabbed_" + name, None) or getattr(self, "page_" + name), box)
             self.stack.add_named(Gtk.ScrolledWindow(child=box), name)
         self.sidebar.connect("row-selected",
                              lambda _l, r: r and self.stack.set_visible_child_name(r.page))
@@ -605,7 +607,7 @@ class Settings(Gtk.ApplicationWindow):
                             "Windows+E = workspaces, Alt+Tab = switch, Windows+arrows = snap, "
                             "Windows+Q = close", "dim"))
 
-    # ---- advanced customise ---------------------------------------------
+    # ---- sliders ----------------------------------------------------------
     def slider(self, box, title, key, low, high, after=None):
         scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, low, high, 1)
         scale.set_value(nc.load_settings()[key])
@@ -628,105 +630,6 @@ class Settings(Gtk.ApplicationWindow):
             waiting[0] = GLib.timeout_add(250, save)
         scale.connect("value-changed", moved)
         self.row(box, title, scale)
-
-    def apply_windows(self):
-        """Redraw this window and tell the window manager to read its new settings."""
-        nc.apply_css(nc.BASE_CSS)
-
-        def apply():
-            nc.run(["nebulaos-wmconfig"])
-            nc.run(["labwc", "--reconfigure"])
-        nc.background(apply)
-
-    def page_advanced(self, box):
-        data = nc.load_settings()
-
-        def pick(title, key, options, after=None):
-            def change(value):
-                nc.set_setting(key, value)
-                if after:
-                    after()
-            self.dropdown(box, title, list(options), data[key], change)
-
-        def flip(title, key, after=None):
-            def change(value):
-                nc.set_setting(key, value)
-                if after:
-                    after()
-            self.switch(box, title, data[key], change)
-
-        def heading(text):
-            box.append(nc.label(text, "title"))
-
-        def restyle():
-            nc.apply_css(nc.BASE_CSS)
-
-        def title_size():
-            height = nc.TITLE_SIZES[nc.load_settings()["title_size"]][0]
-            if read_wm().has_section("decoration"):
-                set_wm("decoration", "title_height", str(height))
-            self.apply_windows()
-
-        def font():
-            nc.spawn(["gsettings", "set", "org.gnome.desktop.interface", "font-name",
-                      nc.load_settings()["font_name"] + " 11"])
-            self.apply_windows()
-
-        def cursor():
-            nc.spawn(["gsettings", "set", "org.gnome.desktop.interface", "cursor-size",
-                      str(nc.load_settings()["cursor_size"])])
-            restyle()
-
-        heading("How windows look")
-        pick("Title bar and button size", "title_size", nc.TITLE_SIZES, title_size)
-        pick("Window colour", "window_colour", nc.WINDOW_COLOURS, self.apply_windows)
-        pick("Font", "font_name", nc.FONTS, font)
-        pick("Icon style", "icon_theme", nc.ICON_THEMES, restyle)
-        self.slider(box, "Pointer size (log out for all apps)", "cursor_size", 16, 48, cursor)
-        flip("Window shadows", "shadows", self.apply_windows)
-
-        heading("How windows work")
-        pick("New windows open", "placement", nc.PLACEMENTS, self.apply_windows)
-        flip("Point at a window to select it", "focus_mouse", self.apply_windows)
-        self.slider(box, "Space around snapped windows", "win_gap", 0, 30, self.apply_windows)
-
-        heading("Taskbar look")
-        self.slider(box, "Gap from the screen edge", "bar_gap", 0, 30)
-        self.slider(box, "Roundness", "bar_radius", 0, 30)
-        self.slider(box, "Solidness", "bar_opacity", 30, 100)
-        self.slider(box, "Icon size", "bar_icon", 18, 44)
-        flip("Show app names next to open apps", "bar_labels")
-        flip("Clicking the app you are using minimises it", "task_minimise")
-
-        heading("Start menu")
-        pick("Opens", "menu_place", ["Follow the Start button", "Centre"])
-        self.slider(box, "Height", "menu_height", 260, 600)
-        flip("Also list tools that double up NebulaOS ones", "show_all_apps")
-
-        heading("Where things are")
-        links = Gtk.Grid(column_spacing=8, row_spacing=8, column_homogeneous=True)
-        pages = (("taskbar", "Arrange the taskbar"), ("desktop", "Desktop and widgets"),
-                 ("windows", "Buttons and corners"), ("look", "Colours and wallpaper"))
-        for index, (name, title) in enumerate(pages):
-            links.attach(nc.button(title, lambda n=name: self.stack.set_visible_child_name(n)),
-                         index % 2, index // 2, 1, 1)
-        box.append(links)
-
-        def reset():
-            keys = ("title_size", "window_colour", "font_name", "icon_theme", "cursor_size", "shadows", "placement",
-                    "focus_mouse", "win_gap", "bar_gap", "bar_radius", "bar_opacity", "bar_icon", "bar_labels",
-                    "task_minimise", "menu_place", "menu_height", "show_all_apps")
-            saved = nc.load_settings()
-            saved.update({key: nc.DEFAULTS[key] for key in keys})
-            nc.save_settings(saved)
-            title_size()
-            font()
-            cursor()
-            # draw the page again so every control shows the default
-            nc.clear(box)
-            heading("Advanced customise")
-            self.page_advanced(box)
-        box.append(nc.button("Put these settings back to normal", reset))
 
     def page_display(self, box):
         screens, current = {}, None

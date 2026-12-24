@@ -76,9 +76,13 @@ class Window(Gtk.ApplicationWindow):
     def new_tab(self, folder):
         term = Vte.Terminal(hexpand=True, vexpand=True)
         self.colour(term)
-        term.set_font(Pango.FontDescription("Monospace 11"))
+        prefs = nc.load_settings()
+        term.set_font(Pango.FontDescription("Monospace %d" % prefs["term_font_size"]))
+        term.set_cursor_shape({"Line": Vte.CursorShape.IBEAM, "Underline": Vte.CursorShape.UNDERLINE}.get(
+            prefs["term_cursor"], Vte.CursorShape.BLOCK))
+        term.set_cursor_blink_mode(Vte.CursorBlinkMode.ON if prefs["term_blink"] else Vte.CursorBlinkMode.OFF)
         term.set_font_scale(self.scale)
-        term.set_scrollback_lines(10000)
+        term.set_scrollback_lines(prefs["term_scrollback"])
         shell = os.environ.get("SHELL") or "/bin/bash"
         term.spawn_async(Vte.PtyFlags.DEFAULT, folder, [shell], None, GLib.SpawnFlags.DEFAULT,
                          None, None, -1, None, None)
