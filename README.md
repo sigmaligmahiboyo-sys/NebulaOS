@@ -50,6 +50,9 @@ Type `fastfetch` in Terminal to see the NebulaOS logo.
 ## Built-in apps
 Files, Terminal, Settings, App Store, **Notes** (saves by itself), **Clock** (world clock, stopwatch, timer), **Paint** (draw, then use it as your background) and Star Catcher, each with its own NebulaOS icon.
 
+## Website
+`docs/index.html` is a NebulaOS website. To put it online: repository **Settings > Pages**, choose your main branch and the **/docs** folder.
+
 ## Customize
 
 - Apps: add package names to `config/package-lists/nebulaos.list.chroot`.
